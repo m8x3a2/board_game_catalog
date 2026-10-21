@@ -5,7 +5,7 @@ from django.urls import reverse
 
 
 class HomepageTests(SimpleTestCase):
-    """Проверка цикла URL → view → context → template для homepage."""
+    """Проверка цикла URL → view → SQL → context → template для homepage."""
 
     def test_index_page(self):
         """Главная страница строится из шаблона и содержит навигацию."""
@@ -17,7 +17,15 @@ class HomepageTests(SimpleTestCase):
         self.assertContains(response, "Каталог настольных игр")
         self.assertContains(response, 'href="/games/"')
         self.assertContains(response, 'href="/reviews/"')
-        self.assertContains(response, "Игр: 2")
+        self.assertContains(response, 'href="/reviews/statistics/"')
+
+    def test_index_counts_from_database(self):
+        """Счётчики и категории главной страницы получены SQL-запросами."""
+        response = self.client.get(reverse("homepage:index"))
+        self.assertContains(response, "Игр: 8")
+        self.assertContains(response, "Отзывов: 12")
+        self.assertContains(response, "Детская")
+        self.assertContains(response, "(игр: 0)")
 
     def test_static_files_connected(self):
         """Базовый шаблон подключает Bootstrap, свои CSS, JS и логотип."""

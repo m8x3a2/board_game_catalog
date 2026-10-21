@@ -9,6 +9,17 @@ if TYPE_CHECKING:
     from .review import Review
 
 
+def rating_label(average: float) -> str:
+    """Вернуть текстовую метку для средней оценки от 0 до 10."""
+    if average >= 9:
+        return "Отлично"
+    if average >= 7:
+        return "Хорошо"
+    if average >= 5:
+        return "Средне"
+    return "Пока нет оценок" if average == 0 else "Плохо"
+
+
 @dataclass
 class Game:
     """Настольная игра, связанная с объектом категории."""
@@ -25,14 +36,7 @@ class Game:
 
     def rating_label(self, reviews: Iterable["Review"]) -> str:
         """Вернуть текстовую метку для среднего рейтинга."""
-        average = self.average_rating(reviews)
-        if average >= 9:
-            return "Отлично"
-        if average >= 7:
-            return "Хорошо"
-        if average >= 5:
-            return "Средне"
-        return "Пока нет оценок" if average == 0 else "Плохо"
+        return rating_label(self.average_rating(reviews))
 
     def card(self, reviews: Iterable["Review"]) -> str:
         """Сформировать текстовую карточку игры для консоли."""

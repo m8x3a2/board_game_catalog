@@ -60,3 +60,24 @@ main {
   border-top: 1px solid var(--catalog-card-border);
   color: #6c757d;
 }
+
+.search-form,
+.stat-card {
+  border: 1px solid var(--catalog-card-border);
+  border-radius: 8px;
+}
+
+.stat-card {
+  border-top: 4px solid var(--catalog-accent);
+  text-align: center;
+}
+
+.stat-value {
+  font-size: 1.8rem;
+  font-weight: 700;
+  color: var(--catalog-accent);
+}
+
+.stat-table {
+  background-color: #fffdf8;
+}

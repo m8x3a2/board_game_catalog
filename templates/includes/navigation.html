@@ -9,10 +9,11 @@
       >
       Каталог настольных игр
     </a>
-    <div class="navbar-nav">
+    <div class="navbar-nav flex-wrap">
       <a class="nav-link" href="{% url 'homepage:index' %}">Главная</a>
       <a class="nav-link" href="{% url 'catalog:list' %}">Игры</a>
       <a class="nav-link" href="{% url 'ratings:list' %}">Отзывы</a>
+      <a class="nav-link" href="{% url 'ratings:statistics' %}">Статистика</a>
     </div>
   </div>
 </nav>

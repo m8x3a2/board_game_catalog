@@ -10,10 +10,10 @@
   </p>
 
   <ul class="list-inline text-muted">
-    <li class="list-inline-item">Игр: {{ games|length }}</li>
-    <li class="list-inline-item">Категорий: {{ categories|length }}</li>
-    <li class="list-inline-item">Пользователей: {{ users|length }}</li>
-    <li class="list-inline-item">Отзывов: {{ reviews|length }}</li>
+    <li class="list-inline-item">Игр: {{ summary.games_count }}</li>
+    <li class="list-inline-item">Категорий: {{ summary.categories_count }}</li>
+    <li class="list-inline-item">Пользователей: {{ summary.users_count }}</li>
+    <li class="list-inline-item">Отзывов: {{ summary.reviews_count }}</li>
   </ul>
 
   <h2 class="h5">Категории</h2>
@@ -22,6 +22,7 @@
       <li>
         <strong>{{ category.name }}</strong> –
         {{ category.description|default:"описание отсутствует"|lower }}
+        <span class="text-muted">(игр: {{ category.games_count }})</span>
       </li>
     {% empty %}
       <li>Категории пока не добавлены.</li>
@@ -29,6 +30,8 @@
   </ul>
 
   <p>Основные разделы:</p>
-  <a href="{% url 'catalog:list' %}" class="btn btn-primary me-2">Игры</a>
-  <a href="{% url 'ratings:list' %}" class="btn btn-secondary">Отзывы</a>
+  <a href="{% url 'catalog:list' %}" class="btn btn-primary me-2 mb-2">Игры</a>
+  <a href="{% url 'catalog:search' %}" class="btn btn-outline-primary me-2 mb-2">Подбор игры</a>
+  <a href="{% url 'ratings:list' %}" class="btn btn-secondary me-2 mb-2">Отзывы</a>
+  <a href="{% url 'ratings:statistics' %}" class="btn btn-outline-secondary mb-2">Статистика</a>
 {% endblock %}

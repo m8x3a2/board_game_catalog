@@ -3,11 +3,16 @@
 {% block title %}Игры – Каталог настольных игр{% endblock %}
 
 {% block content %}
-  <h1>Игры</h1>
-  <p class="text-muted">Всего игр: {{ game_rows|length }}</p>
+  <div class="d-flex justify-content-between align-items-center flex-wrap mb-2">
+    <h1>Игры</h1>
+    <a href="{% url 'catalog:search' %}" class="btn btn-outline-primary">
+      Подобрать игру
+    </a>
+  </div>
+  <p class="text-muted">Всего игр: {{ games|length }}</p>
 
-  {% for row in game_rows %}
-    {% include "catalog/includes/game_card.html" with game=row.game average=row.average %}
+  {% for game in games %}
+    {% include "catalog/includes/game_card.html" with average=game.average_rating %}
   {% empty %}
     <p class="empty-message">В каталоге пока нет игр.</p>
   {% endfor %}

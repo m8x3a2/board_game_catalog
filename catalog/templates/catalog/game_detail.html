@@ -18,10 +18,10 @@
           <strong>Год выпуска:</strong> {{ game.release_year }}
         </p>
         <p class="card-text">
-          <strong>Категория:</strong> {{ game.category.name }}
+          <strong>Категория:</strong> {{ game.category_name }}
           <br>
           <small class="text-muted">
-            {{ game.category.description|default:"Описание категории отсутствует." }}
+            {{ game.category_description|default:"Описание категории отсутствует." }}
           </small>
         </p>
         <p class="card-text">

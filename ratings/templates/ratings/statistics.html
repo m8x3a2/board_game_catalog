@@ -1,0 +1,124 @@
+{% extends "base.html" %}
+
+{% block title %}Статистика – Каталог настольных игр{% endblock %}
+
+{% block content %}
+  <h1>Статистика каталога</h1>
+
+  <div class="row g-3 mb-4">
+    <div class="col-6 col-md-3">
+      <div class="card stat-card"><div class="card-body">
+        <div class="stat-value">{{ summary.games_count }}</div>
+        <div class="text-muted">игр</div>
+      </div></div>
+    </div>
+    <div class="col-6 col-md-3">
+      <div class="card stat-card"><div class="card-body">
+        <div class="stat-value">{{ summary.reviews_count }}</div>
+        <div class="text-muted">отзывов</div>
+      </div></div>
+    </div>
+    <div class="col-6 col-md-3">
+      <div class="card stat-card"><div class="card-body">
+        <div class="stat-value">{{ summary.average_score|default:0|floatformat:"-1" }}</div>
+        <div class="text-muted">средняя оценка</div>
+      </div></div>
+    </div>
+    <div class="col-6 col-md-3">
+      <div class="card stat-card"><div class="card-body">
+        <div class="stat-value">
+          {{ summary.min_score|default:"–" }}…{{ summary.max_score|default:"–" }}
+        </div>
+        <div class="text-muted">мин. и макс. оценка</div>
+      </div></div>
+    </div>
+  </div>
+
+  <h2 class="h4">Категории</h2>
+  <div class="table-responsive mb-4">
+    <table class="table table-sm stat-table">
+      <thead>
+        <tr><th>Категория</th><th>Игр</th><th>Отзывов</th><th>Средняя оценка</th></tr>
+      </thead>
+      <tbody>
+        {% for item in category_stats %}
+          <tr>
+            <td>{{ item.name }}</td>
+            <td>{{ item.games_count }}</td>
+            <td>{{ item.reviews_count }}</td>
+            <td>{{ item.average_score|floatformat:"-1"|default:"нет оценок" }}</td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="4" class="empty-message">Данные отсутствуют.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <div class="row g-4">
+    <div class="col-md-6">
+      <h2 class="h4">Топ-3 игры</h2>
+      <ol class="list-group list-group-numbered mb-4">
+        {% for game in top_games %}
+          <li class="list-group-item d-flex justify-content-between align-items-center">
+            <a href="{% url 'catalog:detail' game.id %}" class="me-auto ms-2">{{ game.title }}</a>
+            {% include "includes/score_badge.html" with score=game.average_rating %}
+          </li>
+        {% empty %}
+          <li class="list-group-item empty-message">Оценок пока нет.</li>
+        {% endfor %}
+      </ol>
+
+      <h2 class="h4">Популярные игры</h2>
+      <p class="text-muted small">
+        Не менее {{ popular_min_reviews }} отзывов и средняя оценка от {{ popular_min_rating }}.
+      </p>
+      <ul class="list-group mb-4">
+        {% for game in popular_games %}
+          <li class="list-group-item d-flex justify-content-between align-items-center">
+            <span>
+              <a href="{% url 'catalog:detail' game.id %}">{{ game.title }}</a>
+              <small class="text-muted">· отзывов: {{ game.reviews_count }}</small>
+            </span>
+            {% include "includes/score_badge.html" with score=game.average_rating %}
+          </li>
+        {% empty %}
+          <li class="list-group-item empty-message">Таких игр пока нет.</li>
+        {% endfor %}
+      </ul>
+    </div>
+
+    <div class="col-md-6">
+      <h2 class="h4">Активность пользователей</h2>
+      <div class="table-responsive mb-4">
+        <table class="table table-sm stat-table">
+          <thead>
+            <tr><th>Пользователь</th><th>Отзывов</th><th>Средняя оценка</th></tr>
+          </thead>
+          <tbody>
+            {% for item in user_stats %}
+              <tr>
+                <td>{{ item.user_name }}</td>
+                <td>{{ item.reviews_count }}</td>
+                <td>{{ item.average_score|floatformat:"-1" }}</td>
+              </tr>
+            {% empty %}
+              <tr><td colspan="3" class="empty-message">Данные отсутствуют.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+
+      <h2 class="h4">Игры без отзывов</h2>
+      <ul class="list-group mb-4">
+        {% for game in unreviewed_games %}
+          <li class="list-group-item">
+            <a href="{% url 'catalog:detail' game.id %}">{{ game.title }}</a>
+          </li>
+        {% empty %}
+          <li class="list-group-item empty-message">У всех игр есть отзывы.</li>
+        {% endfor %}
+      </ul>
+    </div>
+  </div>
+{% endblock %}

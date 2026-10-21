@@ -7,7 +7,8 @@
         </a>
       </h2>
       <p class="card-text text-muted mb-0">
-        {{ game.release_year }} · {{ game.category.name }}
+        {{ game.release_year }} · {{ game.category_name }} ·
+        отзывов: {{ game.reviews_count }}
       </p>
     </div>
     {% include "includes/score_badge.html" with score=average %}

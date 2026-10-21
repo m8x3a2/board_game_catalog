@@ -15,12 +15,13 @@
         <h1 class="h3 card-title">Отзыв №{{ review.id }}</h1>
         <p class="card-text">
           <strong>Игра:</strong>
-          <a href="{% url 'catalog:detail' review.game.id %}">
-            {{ review.game.title }}
+          <a href="{% url 'catalog:detail' review.game_id %}">
+            {{ review.game_title }}
           </a>
+          <span class="text-muted">({{ review.category_name }})</span>
         </p>
         <p class="card-text">
-          <strong>Пользователь:</strong> {{ review.user.name }}
+          <strong>Пользователь:</strong> {{ review.user_name }}
         </p>
         <p class="card-text">
           <strong>Оценка:</strong>

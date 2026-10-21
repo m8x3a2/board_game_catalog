@@ -7,16 +7,23 @@ if (yearElement) {
   yearElement.textContent = new Date().getFullYear();
 }
 
-// Подсветка пункта меню текущего раздела.
+// Подсветка пункта меню текущего раздела: выбирается ссылка с самым длинным
+// совпадающим адресом, чтобы /reviews/statistics/ не подсвечивал «Отзывы».
 const currentPath = window.location.pathname;
+let activeLink = null;
 
 document.querySelectorAll(".site-nav .nav-link").forEach((link) => {
   const linkPath = link.getAttribute("href");
-  const isHome = linkPath === "/" && currentPath === "/";
-  const isSection = linkPath !== "/" && currentPath.startsWith(linkPath);
+  const matches = linkPath === "/"
+    ? currentPath === "/"
+    : currentPath.startsWith(linkPath);
 
-  if (isHome || isSection) {
-    link.classList.add("active");
-    link.setAttribute("aria-current", "page");
+  if (matches && (!activeLink || linkPath.length > activeLink.getAttribute("href").length)) {
+    activeLink = link;
   }
 });
+
+if (activeLink) {
+  activeLink.classList.add("active");
+  activeLink.setAttribute("aria-current", "page");
+}
