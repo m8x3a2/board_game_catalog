@@ -12,5 +12,75 @@
     "user_id": 2,
     "score": 8,
     "comment": "Интересно играть компанией"
+  },
+  {
+    "id": 3,
+    "game_id": 2,
+    "user_id": 1,
+    "score": 8,
+    "comment": "Простые правила, подходит для всей семьи"
+  },
+  {
+    "id": 4,
+    "game_id": 2,
+    "user_id": 3,
+    "score": 7,
+    "comment": "Хороша и для двоих"
+  },
+  {
+    "id": 5,
+    "game_id": 3,
+    "user_id": 2,
+    "score": 9,
+    "comment": "Классика торговли и строительства"
+  },
+  {
+    "id": 6,
+    "game_id": 3,
+    "user_id": 4,
+    "score": 6,
+    "comment": "Многое зависит от кубиков"
+  },
+  {
+    "id": 7,
+    "game_id": 4,
+    "user_id": 3,
+    "score": 10,
+    "comment": "Лучший кооператив"
+  },
+  {
+    "id": 8,
+    "game_id": 5,
+    "user_id": 1,
+    "score": 9,
+    "comment": "Красивые карты и много фантазии"
+  },
+  {
+    "id": 9,
+    "game_id": 5,
+    "user_id": 4,
+    "score": 8,
+    "comment": "Весело в большой компании"
+  },
+  {
+    "id": 10,
+    "game_id": 6,
+    "user_id": 2,
+    "score": 7,
+    "comment": "Нужно минимум четыре игрока"
+  },
+  {
+    "id": 11,
+    "game_id": 7,
+    "user_id": 3,
+    "score": 9,
+    "comment": "Приятные компоненты"
+  },
+  {
+    "id": 12,
+    "game_id": 7,
+    "user_id": 4,
+    "score": 8,
+    "comment": ""
   }
 ]

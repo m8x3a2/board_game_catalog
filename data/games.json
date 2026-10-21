@@ -10,5 +10,41 @@
     "title": "Билет на поезд",
     "category_id": 2,
     "release_year": 2004
+  },
+  {
+    "id": 3,
+    "title": "Колонизаторы",
+    "category_id": 1,
+    "release_year": 1995
+  },
+  {
+    "id": 4,
+    "title": "Пандемия",
+    "category_id": 3,
+    "release_year": 2008
+  },
+  {
+    "id": 5,
+    "title": "Диксит",
+    "category_id": 4,
+    "release_year": 2008
+  },
+  {
+    "id": 6,
+    "title": "Кодовые имена",
+    "category_id": 4,
+    "release_year": 2015
+  },
+  {
+    "id": 7,
+    "title": "Азул",
+    "category_id": 2,
+    "release_year": 2017
+  },
+  {
+    "id": 8,
+    "title": "Остров духов",
+    "category_id": 3,
+    "release_year": 2017
   }
 ]
