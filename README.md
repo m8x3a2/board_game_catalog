@@ -5,18 +5,20 @@
 
 Консольная версия приложения (ПР3) дополнена веб-интерфейсом на Django (ПР5),
 который в ПР6 переведён на систему шаблонов Django (Django Template Language),
-а в ПР7 получает данные из базы данных SQLite с помощью SQL-запросов.
+в ПР7 получал данные из SQLite SQL-запросами через `sqlite3`,
+а в ПР9 работает с базой данных через модели и запросы Django ORM.
 
 Приложение позволяет:
 - просматривать список игр в браузере;
 - просматривать карточку конкретной игры: категорию, год выпуска, средний рейтинг и отзывы;
-- просматривать список отзывов в браузере;
+- просматривать список игр с сортировкой по названию, году, оценке или категории;
+- просматривать список отзывов с поиском, фильтрами, сортировкой и постраничным выводом;
 - просматривать конкретный отзыв со ссылкой на игру;
 - подбирать игры по части названия, категории, году выпуска и минимальной оценке;
 - смотреть статистику каталога: оценки, категории, активность пользователей, популярные игры;
 - искать и сортировать игры (консольная версия);
 - добавлять отзыв с оценкой от 0 до 10 (консольная версия);
-- хранить данные в базе данных SQLite (веб-версия) и в JSON (консольная версия).
+- хранить данные в базе данных SQLite через Django ORM (веб-версия) и в JSON (консольная версия).
 
 ## Используемые технологии
 - Python 3;
@@ -27,6 +29,7 @@
 - JavaScript — небольшое клиентское поведение интерфейса;
 - Bootstrap 5.3 (через CDN) — базовая вёрстка;
 - SQLite и модуль `sqlite3` — база данных и SQL-запросы (ПР7);
+- Django ORM — модели, миграции и запросы к базе данных (ПР9);
 - JSON — исходные данные и хранилище консольной версии;
 - pytest — автоматизированные тесты;
 - flake8 — проверка качества кода.
@@ -37,7 +40,29 @@
 ## Предметная область
 Предметная область — каталогизация настольных игр и пользовательских отзывов. Каждая игра относится к одной категории и может получать отзывы с числовыми оценками от пользователей.
 
-## Основные сущности (классы ПР3, пакет `models/`)
+## Модели Django ORM (ПР9)
+
+| Модель | Приложение | Поля | Связи |
+|---|---|---|---|
+| `Category` | `catalog` | `name` (CharField, unique), `description` (TextField, blank) | — |
+| `Game` | `catalog` | `title` (CharField), `release_year` (PositiveSmallIntegerField) | `category` → `Category`, `on_delete=PROTECT`, `related_name="games"` |
+| `User` | `members` | `name` (CharField) | — |
+| `Review` | `ratings` | `score` (PositiveSmallIntegerField, 0–10, `CheckConstraint`), `comment` (TextField, blank) | `game` → `Game`, `CASCADE`, `related_name="reviews"`; `user` → `User`, `PROTECT`, `related_name="reviews"` |
+
+Первичные ключи `id` создаются Django автоматически (`BigAutoField`). Все связи — «многие к одному»
+(`ForeignKey`), внешние ключи хранятся в столбцах `category_id`, `game_id`, `user_id`.
+
+Выбор `on_delete`:
+- категорию с играми удалить нельзя (`PROTECT`), сначала нужно перенести игры;
+- отзыв без игры не имеет смысла, поэтому удаление игры удаляет её отзывы (`CASCADE`);
+- пользователя с отзывами удалить нельзя (`PROTECT`) — история оценок сохраняется.
+
+Собственные наборы запросов: `Game.objects.with_rating()` добавляет число отзывов и среднюю оценку,
+`Review.objects.with_names()` — название игры и имя автора. Модель `User` — пользователь предметной
+области, а не встроенная модель аутентификации Django; приложение названо `members`, чтобы не
+конфликтовать с модулем `users.py` из ПР3.
+
+## Классы предметной области ПР3 (пакет `models/`)
 
 ### Category — категория
 Атрибуты: `id`, `name`, `description`. Метод `__str__()`.
@@ -58,17 +83,16 @@
 | URL | Страница | View-функция |
 |---|---|---|
 | `/` | главная: описание каталога, статистика и навигация | `homepage.views.index()` |
-| `/games/` | список игр с категорией, числом отзывов и средней оценкой | `catalog.views.games()` |
-| `/games/search/` | подбор игр: название, категория, год, минимальная оценка | `catalog.views.game_search()` |
+| `/games/?sort=…` | список игр с категорией, числом отзывов и средней оценкой; сортировка | `catalog.views.games()` |
+| `/games/search/` | подбор игр: название или категория, категория, год, минимальная оценка | `catalog.views.game_search()` |
 | `/games/<int:game_id>/` | карточка игры и её отзывы | `catalog.views.game_detail()` |
-| `/reviews/` | список отзывов с названием игры и автором | `ratings.views.reviews()` |
+| `/reviews/?q=…&category=…&user=…&min_score=…&with_comment=1&sort=…&page=…` | отзывы: поиск, фильтры, сортировка, по 5 на странице | `ratings.views.reviews()` |
 | `/reviews/statistics/` | статистика: агрегаты, группировки, популярные игры | `ratings.views.statistics()` |
 | `/reviews/<int:review_id>/` | отзыв: игра, категория, пользователь, оценка, комментарий | `ratings.views.review_detail()` |
 | любой другой адрес | собственная страница 404 | `homepage.views.page_not_found()` |
 
-Если игра или отзыв с указанным идентификатором не найдены, шаблон страницы выводит сообщение
-(ветка `{% else %}`), а `render()` возвращает код статуса 404.
-Собственная страница 404 (`homepage/404.html`) подключена через `handler404` в `boardgames/urls.py`
+Если игра или отзыв с указанным идентификатором не найдены, `get_object_or_404()` возвращает
+код статуса 404. Собственная страница 404 (`homepage/404.html`) подключена через `handler404` в `boardgames/urls.py`
 и видна при `DEBUG = False`.
 
 Генерация HTML непосредственно в Python-коде веб-представлений не используется: функция `page()`
@@ -122,9 +146,70 @@
 `img/logo.png` (логотип-кубик). В `base.html` используются `{% load static %}` и
 `{% static 'homepage/css/style.css' %}`. Проверка: `python manage.py findstatic homepage/img/logo.png`.
 
+## Django ORM (ПР9)
+
+### Стратегия перехода
+Выбран вариант «таблицы, управляемые Django, и перенос данных». База ПР7 `data/board_games.sqlite`
+сохранена без изменений как источник данных; Django работает с базой `db.sqlite3`
+(`DATABASES` в `boardgames/settings.py`), таблицы в ней создаются миграциями:
+`catalog/migrations/0001_initial.py`, `members/migrations/0001_initial.py`,
+`ratings/migrations/0001_initial.py`. Файл `db.sqlite3` не хранится в репозитории.
+
+### Перенос данных
+- `db/inspect_source_db.py` — инспекция исходной базы (только чтение): таблицы, столбцы, число
+  записей, проверка ссылок внешних ключей;
+- `db/import_sqlite_to_orm.py` — перенос в порядке зависимостей (категории → игры → пользователи →
+  отзывы) через `update_or_create(pk=…)` внутри `transaction.atomic()`; идентификаторы сохраняются,
+  повторный запуск не создаёт дубликатов. Перенесено 5 категорий, 8 игр, 4 пользователя, 12 отзывов;
+- `fixtures/board_games.json` — те же данные, выгруженные `dumpdata`; используются тестами и для
+  наполнения базы командой `python manage.py loaddata board_games`.
+
+### ORM-запросы проекта
+
+| Вид | Где | Выражение |
+|---|---|---|
+| набор объектов | подбор игры, отзывы | `Category.objects.order_by("name")`, `User.objects.order_by("name")` |
+| один объект | карточка игры, отзыв | `get_object_or_404(Game.objects.select_related("category"), pk=game_id)` |
+| связи + `select_related` | отзыв | `Review.objects.select_related("game__category", "user")` |
+| обратная связь | карточка игры | `game.reviews.with_names()` |
+| фильтр по одному условию | отзывы | `filter(user_id=user_id)` |
+| несколько условий | подбор игры | `filter(category_id=…)`, `filter(release_year__gte=…)`, `filter(average_rating__gte=…)` (HAVING) |
+| поле связанной модели | отзывы | `filter(game__category_id=category_id)` |
+| `exclude()` | отзывы, статистика | `exclude(comment="")`, `Game.objects.exclude(pk__in=Review.objects.values("game_id"))` |
+| поиск по строковому полю | подбор игры | `annotate(title_lower=Lower("title")).filter(title_lower__contains=q)` |
+| поиск по нескольким полям | отзывы, подбор | `Q(comment_lower__contains=q) \| Q(game_lower__contains=q) \| Q(user_lower__contains=q)` |
+| сортировка по одному/нескольким/связанному полю | игры, отзывы | словари `GAME_SORT_FIELDS`, `REVIEW_SORT_FIELDS`: `("-score", "id")`, `("game__title", "id")`, `("category__name", "title")` |
+| `annotate()` + `F()` + `values()` | отзывы | `with_names()` → `game_title=F("game__title")`, `values("id", "score", …)` |
+| `annotate()` + `Count`/`Avg` | игры, главная, статистика | `with_rating()`, `Category.objects.annotate(games_count=Count("games"))` |
+| `aggregate()` | статистика, карточка игры | `Review.objects.aggregate(Count, Avg, Min, Max)` |
+| срез (`LIMIT`) | статистика | `order_by("-average_rating", "title")[:3]` |
+| `count()` | главная, статистика | `Game.objects.count()` |
+| `Paginator` | отзывы | `Paginator(reviews_data, 5).get_page(page)`, ссылки `{% querystring page=… %}` |
+
+Параметр `sort` проверяется по словарю допустимых значений, неизвестное значение заменяется
+сортировкой по умолчанию; номера категорий и пользователей принимаются только из цифр;
+некорректная оценка выводит сообщение об ошибке; некорректный номер страницы открывает первую.
+Встроенные `LOWER()` и `LIKE` SQLite не меняют регистр кириллицы, поэтому `catalog/apps.py`
+при создании соединения регистрирует Python-версию `LOWER()` (сигнал `connection_created`),
+и поиск выполняется через `Lower()`.
+
+### Что изменилось по сравнению с ПР7
+
+| Аспект | ПР7 | ПР9 |
+|---|---|---|
+| описание структуры | `sql/schema.sql` | модели в `models.py` |
+| изменение структуры | правка схемы вручную | миграции Django |
+| подключение | `sqlite3.connect()` | менеджер `objects` |
+| получение данных | SQL из `sql/queries.sql` | методы QuerySet |
+| связанные данные | `JOIN` | `select_related()`, `F("game__title")`, обратные связи |
+| результат | `sqlite3.Row` | объекты моделей и словари `values()` |
+
+Файлы SQL-слоя ПР7 (`sql/`, `db/database.py`, `db/import_json.py`) сохранены как предыдущая
+реализация и проверяются pytest-тестами, но представления их больше не используют.
+
 ## База данных SQLite (ПР7)
 
-Веб-интерфейс получает данные из файла `data/board_games.sqlite`. Путь задаётся в
+Слой ПР7 работает с файлом `data/board_games.sqlite`. Путь задаётся в
 `db/database.py` от каталога проекта, поэтому база одна и та же при запуске из любого каталога.
 
 ### Структура таблиц
@@ -209,13 +294,6 @@ python -m db.import_json
 Встроенные `LOWER()` и `LIKE` SQLite не меняют регистр кириллицы, поэтому для поиска по названию
 `get_connection()` регистрирует функцию `casefold()`.
 
-### Где данные из SQLite видны пользователю
-- `/` — счётчики (запрос 12) и категории с числом игр (запрос 16);
-- `/games/` — список игр (запрос 15), `/games/<id>/` — запросы 9, 10, 13;
-- `/games/search/` — подбор игры (запрос 23, параметры из формы GET);
-- `/reviews/` и `/reviews/<id>/` — запросы 8 и 11;
-- `/reviews/statistics/` — запросы 12, 17–20, 22.
-
 ## Основные операции
 
 ### Перенесено в SQL (ПР7)
@@ -243,7 +321,8 @@ python -m db.import_json
 - сохранение данных (`save_catalog()`).
 
 ## Хранение данных
-Веб-интерфейс работает с базой `data/board_games.sqlite` (см. раздел «База данных SQLite»).
+Веб-интерфейс работает с базой Django `db.sqlite3` через ORM (см. раздел «Django ORM»);
+`data/board_games.sqlite` — исходная база ПР7 для переноса данных.
 
 JSON-файлы `data/categories.json`, `data/games.json`, `data/users.json`, `data/ratings.json`
 сохранены как исходные данные для импорта и хранилище консольной версии. При загрузке они
@@ -257,6 +336,7 @@ board_game_catalog/
 ├── README.md
 ├── requirements.txt
 ├── manage.py              # управление Django-проектом
+├── db.sqlite3             # база Django (создаётся migrate, не в Git)
 ├── main.py                # консольная версия (ПР3)
 ├── storage.py             # JSON-загрузка и сохранение
 ├── categories.py          # операции с категориями
@@ -271,11 +351,16 @@ board_game_catalog/
 │   ├── asgi.py
 │   └── wsgi.py
 │
-├── db/                    # слой базы данных (ПР7)
+├── db/                    # скрипты работы с базами данных
 │   ├── __init__.py
-│   ├── database.py        # подключение, схема, fetch_all/fetch_one
-│   ├── import_json.py     # перенос JSON → SQLite
-│   └── testing.py         # временная база для тестов
+│   ├── database.py        # SQL-слой ПР7: подключение, схема, fetch_all/fetch_one
+│   ├── import_json.py     # перенос JSON → SQLite (ПР7)
+│   ├── testing.py         # временная база для тестов SQL-слоя
+│   ├── inspect_source_db.py    # инспекция исходной базы (ПР9)
+│   └── import_sqlite_to_orm.py # перенос данных в модели ORM (ПР9)
+│
+├── fixtures/
+│   └── board_games.json   # данные каталога для loaddata и тестов (ПР9)
 │
 ├── sql/                   # SQL-файлы (ПР7)
 │   ├── schema.sql         # создание таблиц
@@ -305,6 +390,8 @@ board_game_catalog/
 │   └── views.py
 │
 ├── catalog/               # Django-приложение: игры (/games/)
+│   ├── models.py          # Category, Game (ПР9)
+│   ├── migrations/0001_initial.py
 │   ├── templates/catalog/
 │   │   ├── game_list.html
 │   │   ├── game_search.html
@@ -312,7 +399,14 @@ board_game_catalog/
 │   │   └── includes/game_card.html
 │   └── ... (та же структура)
 │
+├── members/               # Django-приложение: пользователи каталога (ПР9)
+│   ├── models.py          # User
+│   ├── admin.py
+│   └── migrations/0001_initial.py
+│
 ├── ratings/               # Django-приложение: отзывы (/reviews/)
+│   ├── models.py          # Review (ПР9)
+│   ├── migrations/0001_initial.py
 │   ├── templates/ratings/
 │   │   ├── review_list.html
 │   │   ├── review_detail.html
@@ -327,7 +421,7 @@ board_game_catalog/
 │   ├── user.py
 │   └── review.py
 │
-├── data/                  # JSON-данные и база board_games.sqlite
+├── data/                  # JSON-данные и исходная база ПР7 board_games.sqlite
 └── tests/                 # pytest-тесты классов, функций ПР3 и слоя БД
 ```
 
@@ -350,16 +444,21 @@ board_game_catalog/
 Раздел отзывов и статистики: view-функции `reviews()`, `review_detail()` и `statistics()`, маршруты подключены с префиксом `reviews/`.
 Название `ratings` выбрано, чтобы не конфликтовать с модулем `reviews.py` из ПР3 (и совпадает с `data/ratings.json`).
 
-### Пользователи
-Отдельное Django-приложение для пользователей не создаётся: Django предоставляет встроенную модель
-`User` (`django.contrib.auth`). Класс `User` из ПР3 используется для отображения автора отзыва.
+### `members/`
+Пользователи каталога (авторы отзывов): модель `User`. Название `members` выбрано, чтобы не
+конфликтовать с модулем `users.py` из ПР3.
 
 ## Запуск приложения
 
 ```powershell
+git clone https://github.com/m8x3a2/board_game_catalog.git
+cd board_game_catalog
+python -m venv venv
 venv\Scripts\activate
 pip install -r requirements.txt
-python -m db.import_json      # пересоздать data/board_games.sqlite из JSON (при необходимости)
+python manage.py migrate               # создать таблицы моделей в db.sqlite3
+python db/import_sqlite_to_orm.py      # перенести данные из data/board_games.sqlite
+# или: python manage.py loaddata board_games
 python manage.py runserver
 ```
 
@@ -375,13 +474,16 @@ python main.py
 
 ```powershell
 pytest -v                  # тесты классов, функций ПР3 и слоя БД: схема, импорт, внешние ключи, queries.sql
-python manage.py test      # тесты веб-страниц: шаблоны, данные из SQLite, поиск, статистика, коды 200/404
+python manage.py test      # тесты моделей и страниц: связи, CRUD, on_delete, фильтры, сортировка, пагинация, 404
 ```
 
 ## Проверка качества кода
 
 ```powershell
 flake8 . --extend-exclude=venv
+python manage.py check
+python manage.py makemigrations --check
+python manage.py showmigrations catalog members ratings
 ```
 
 ## Зависимости
@@ -408,9 +510,7 @@ flake8 . --extend-exclude=venv
 - фильтры шаблонов;
 - собственные static-файлы: CSS, JavaScript, изображение.
 
-## Текущий этап разработки (ПР7)
-
-Данные каталога перенесены из JSON в базу данных SQLite:
+Реализовано (ПР7):
 - спроектированы таблицы `categories`, `games`, `users`, `reviews` с первичными и внешними ключами;
 - создана база данных `data/board_games.sqlite`, таблицы созданы с помощью `sql/schema.sql`;
 - данные перенесены из JSON скриптом `db/import_json.py`;
@@ -419,10 +519,19 @@ flake8 . --extend-exclude=venv
 - страницы игр, отзывов, подбора игры и статистики работают с базой данных;
 - в навигацию добавлен раздел «Статистика», на странице игр — ссылка «Подобрать игру».
 
-На следующих практических работах база данных будет подключена к Django с использованием Django ORM.
+## Текущий этап разработки (ПР9)
+
+Слой доступа к данным переведён на Django ORM:
+- описаны модели `Category`, `Game` (`catalog`), `User` (`members`), `Review` (`ratings`) со связями
+  `ForeignKey`, параметрами `on_delete` и `related_name`, ограничением оценки 0–10;
+- созданы и применены миграции, данные перенесены из базы ПР7 без потери связей, подготовлен fixture;
+- все представления получают данные через ORM: `select_related()`, `annotate()`, `aggregate()`,
+  `F()`, `Q()`, `values()`, `exclude()`, срезы и `get_object_or_404()`;
+- список игр — сортировка; список отзывов — поиск по нескольким полям, фильтры по категории игры,
+  пользователю, оценке и наличию комментария, сортировка и пагинация с сохранением параметров;
+- модели зарегистрированы в админ-панели.
 
 Планируется:
-- перенос сущностей `Category`, `Game`, `User`, `Review` в Django ORM;
 - формы добавления отзывов и игр;
 - регистрация пользователей;
 - разработка API, контейнеризация, CI/CD.
