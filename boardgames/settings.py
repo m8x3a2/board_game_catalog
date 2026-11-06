@@ -40,6 +40,7 @@ INSTALLED_APPS = [
     "django.contrib.staticfiles",
     "homepage",
     "catalog",
+    "members",
     "ratings",
 ]
 
@@ -82,6 +83,9 @@ DATABASES = {
         "NAME": BASE_DIR / "db.sqlite3",
     },
 }
+
+# Каталог fixture-файлов проекта (python manage.py loaddata board_games).
+FIXTURE_DIRS = [BASE_DIR / "fixtures"]
 
 
 # Password validation
