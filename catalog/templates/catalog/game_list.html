@@ -9,6 +9,19 @@
       Подобрать игру
     </a>
   </div>
+
+  <form method="get" class="d-flex align-items-center gap-2 mb-3">
+    <label for="sort" class="text-muted text-nowrap">Сортировать по</label>
+    <select id="sort" name="sort" class="form-select form-select-sm w-auto">
+      {% for value, label in sort_labels.items %}
+        <option value="{{ value }}" {% if value == sort %}selected{% endif %}>
+          {{ label }}
+        </option>
+      {% endfor %}
+    </select>
+    <button type="submit" class="btn btn-sm btn-outline-secondary">Применить</button>
+  </form>
+
   <p class="text-muted">Всего игр: {{ games|length }}</p>
 
   {% for game in games %}

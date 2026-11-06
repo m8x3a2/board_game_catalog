@@ -1,97 +1,30 @@
 """View-функции раздела игр: список, карточка игры и подбор игр.
 
-Данные читаются из SQLite (data/board_games.sqlite) SQL-запросами из
-sql/queries.sql; значения от пользователя передаются параметрами ?.
+Данные читаются из базы Django (db.sqlite3) через модели ORM; прямые
+SQL-запросы ПР7 (sql/queries.sql) представления больше не используют.
 """
 
-from django.shortcuts import render
+from django.db.models import Avg, Q
+from django.db.models.functions import Lower, Round
+from django.shortcuts import get_object_or_404, render
 
-from db.database import fetch_all, fetch_one
-from models.game import rating_label
+from .models import Category, Game
 
-GAMES_SQL = """
-    SELECT
-        games.id,
-        games.title,
-        games.release_year,
-        categories.name AS category_name,
-        COUNT(reviews.id) AS reviews_count,
-        COALESCE(ROUND(AVG(reviews.score), 1), 0) AS average_rating
-    FROM games
-    JOIN categories
-        ON games.category_id = categories.id
-    LEFT JOIN reviews
-        ON reviews.game_id = games.id
-    GROUP BY games.id, games.title, games.release_year, categories.name
-    ORDER BY games.title;
-"""
-
-GAME_SQL = """
-    SELECT
-        games.id,
-        games.title,
-        games.release_year,
-        categories.name AS category_name,
-        categories.description AS category_description
-    FROM games
-    JOIN categories
-        ON games.category_id = categories.id
-    WHERE games.id = ?;
-"""
-
-GAME_RATING_SQL = """
-    SELECT
-        COUNT(id) AS reviews_count,
-        COALESCE(ROUND(AVG(score), 1), 0) AS average_rating
-    FROM reviews
-    WHERE game_id = ?;
-"""
-
-GAME_REVIEWS_SQL = """
-    SELECT
-        reviews.id,
-        reviews.score,
-        reviews.comment,
-        games.id AS game_id,
-        games.title AS game_title,
-        users.name AS user_name
-    FROM reviews
-    JOIN games
-        ON reviews.game_id = games.id
-    JOIN users
-        ON reviews.user_id = users.id
-    WHERE reviews.game_id = ?
-    ORDER BY reviews.id;
-"""
-
-CATEGORIES_SQL = """
-    SELECT
-        id,
-        name
-    FROM categories
-    ORDER BY name;
-"""
-
-SEARCH_SQL = """
-    SELECT
-        games.id,
-        games.title,
-        games.release_year,
-        categories.name AS category_name,
-        COUNT(reviews.id) AS reviews_count,
-        COALESCE(ROUND(AVG(reviews.score), 1), 0) AS average_rating
-    FROM games
-    JOIN categories
-        ON games.category_id = categories.id
-    LEFT JOIN reviews
-        ON reviews.game_id = games.id
-    WHERE casefold(games.title) LIKE '%' || ? || '%'
-        AND (? = 0 OR games.category_id = ?)
-        AND games.release_year >= ?
-    GROUP BY games.id, games.title, games.release_year, categories.name
-    HAVING COALESCE(AVG(reviews.score), 0) >= ?
-    ORDER BY average_rating DESC, games.title;
-"""
+# Разрешённые значения параметра sort и соответствующие поля order_by().
+# Значение из URL не передаётся в order_by() напрямую.
+GAME_SORT_FIELDS = {
+    "title": ("title",),
+    "year": ("-release_year", "title"),
+    "rating": ("-average_rating", "title"),
+    "category": ("category__name", "title"),
+}
+GAME_SORT_LABELS = {
+    "title": "названию",
+    "year": "году (сначала новые)",
+    "rating": "средней оценке",
+    "category": "категории",
+}
+DEFAULT_GAME_SORT = "title"
 
 
 def _int_param(request, name, default=0):
@@ -102,31 +35,41 @@ def _int_param(request, name, default=0):
         return default
 
 
+def games_with_rating():
+    """Игры вместе с категорией (одним запросом), числом отзывов и оценкой."""
+    return Game.objects.select_related("category").with_rating()
+
+
 def games(request):
-    """Страница /games/: список игр с категорией и средней оценкой."""
+    """Страница /games/: список игр с сортировкой по выбранному полю."""
+    sort = request.GET.get("sort", DEFAULT_GAME_SORT)
+    if sort not in GAME_SORT_FIELDS:
+        sort = DEFAULT_GAME_SORT
     context = {
-        "games": fetch_all(GAMES_SQL),
+        "games": games_with_rating().order_by(*GAME_SORT_FIELDS[sort]),
+        "sort": sort,
+        "sort_labels": GAME_SORT_LABELS,
     }
     return render(request, "catalog/game_list.html", context)
 
 
 def game_detail(request, game_id):
     """Страница /games/<id>/: карточка игры с отзывами или код 404."""
-    game = fetch_one(GAME_SQL, [game_id])
+    game = get_object_or_404(
+        Game.objects.select_related("category"),
+        pk=game_id,
+    )
+    # Обратная связь related_name="reviews": отзывы этой игры.
+    game_reviews = game.reviews.with_names().order_by("id")
+    rating = game_reviews.aggregate(average=Round(Avg("score"), 1))
+    average = rating["average"] or 0
     context = {
         "game": game,
+        "average": average,
+        "rating_label": game.rating_label(average),
+        "game_reviews": game_reviews,
     }
-    if game is not None:
-        rating = fetch_one(GAME_RATING_SQL, [game_id])
-        context["average"] = rating["average_rating"]
-        context["rating_label"] = rating_label(rating["average_rating"])
-        context["game_reviews"] = fetch_all(GAME_REVIEWS_SQL, [game_id])
-    return render(
-        request,
-        "catalog/game_detail.html",
-        context,
-        status=404 if game is None else 200,
-    )
+    return render(request, "catalog/game_detail.html", context)
 
 
 def game_search(request):
@@ -136,14 +79,28 @@ def game_search(request):
     year_from = _int_param(request, "year_from")
     min_rating = _int_param(request, "min_rating")
     submitted = bool(request.GET)
-    found_games = []
+    found_games = Game.objects.none()
     if submitted:
-        found_games = fetch_all(
-            SEARCH_SQL,
-            [query.lower(), category_id, category_id, year_from, min_rating],
-        )
+        found_games = games_with_rating()
+        if query:
+            # Поиск по части названия или категории без учёта регистра.
+            found_games = found_games.annotate(
+                title_lower=Lower("title"),
+                category_lower=Lower("category__name"),
+            ).filter(
+                Q(title_lower__contains=query.lower())
+                | Q(category_lower__contains=query.lower()),
+            )
+        if category_id:
+            found_games = found_games.filter(category_id=category_id)
+        if year_from:
+            found_games = found_games.filter(release_year__gte=year_from)
+        if min_rating:
+            # Условие на аннотацию выполняется как HAVING после GROUP BY.
+            found_games = found_games.filter(average_rating__gte=min_rating)
+        found_games = found_games.order_by("-average_rating", "title")
     context = {
-        "categories": fetch_all(CATEGORIES_SQL),
+        "categories": Category.objects.order_by("name"),
         "games": found_games,
         "submitted": submitted,
         "query": query,

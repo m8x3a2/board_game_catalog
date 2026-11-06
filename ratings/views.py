@@ -1,166 +1,187 @@
 """View-функции раздела отзывов: список, отдельный отзыв и статистика.
 
-Данные читаются из SQLite (data/board_games.sqlite) SQL-запросами из
-sql/queries.sql; значения от пользователя передаются параметрами ?.
+Данные читаются из базы Django (db.sqlite3) через модели ORM; прямые
+SQL-запросы ПР7 (sql/queries.sql) представления больше не используют.
 """
 
-from django.shortcuts import render
+from django.core.paginator import Paginator
+from django.db.models import Avg, Count, F, Max, Min, Q, Value
+from django.db.models.functions import Coalesce, Lower, Round
+from django.shortcuts import get_object_or_404, render
 
-from db.database import fetch_all, fetch_one
+from catalog.models import Category, Game
+from members.models import User
 
-REVIEWS_SQL = """
-    SELECT
-        reviews.id,
-        reviews.score,
-        reviews.comment,
-        games.id AS game_id,
-        games.title AS game_title,
-        users.name AS user_name
-    FROM reviews
-    JOIN games
-        ON reviews.game_id = games.id
-    JOIN users
-        ON reviews.user_id = users.id
-    ORDER BY reviews.id;
-"""
+from .models import MAX_SCORE, MIN_SCORE, Review
 
-REVIEW_SQL = """
-    SELECT
-        reviews.id,
-        reviews.score,
-        reviews.comment,
-        games.id AS game_id,
-        games.title AS game_title,
-        categories.name AS category_name,
-        users.name AS user_name
-    FROM reviews
-    JOIN games
-        ON reviews.game_id = games.id
-    JOIN categories
-        ON games.category_id = categories.id
-    JOIN users
-        ON reviews.user_id = users.id
-    WHERE reviews.id = ?;
-"""
+REVIEWS_PER_PAGE = 5
 
-SUMMARY_SQL = """
-    SELECT
-        (SELECT COUNT(*) FROM games) AS games_count,
-        (SELECT COUNT(*) FROM categories) AS categories_count,
-        (SELECT COUNT(*) FROM users) AS users_count,
-        COUNT(*) AS reviews_count,
-        ROUND(AVG(score), 1) AS average_score,
-        MIN(score) AS min_score,
-        MAX(score) AS max_score
-    FROM reviews;
-"""
-
-CATEGORY_STATS_SQL = """
-    SELECT
-        categories.name,
-        COUNT(DISTINCT games.id) AS games_count,
-        COUNT(reviews.id) AS reviews_count,
-        ROUND(AVG(reviews.score), 1) AS average_score
-    FROM categories
-    LEFT JOIN games
-        ON games.category_id = categories.id
-    LEFT JOIN reviews
-        ON reviews.game_id = games.id
-    GROUP BY categories.id, categories.name
-    ORDER BY games_count DESC, categories.name;
-"""
-
-USER_STATS_SQL = """
-    SELECT
-        users.name AS user_name,
-        COUNT(reviews.id) AS reviews_count,
-        COALESCE(ROUND(AVG(reviews.score), 1), 0) AS average_score
-    FROM users
-    LEFT JOIN reviews
-        ON reviews.user_id = users.id
-    GROUP BY users.id, users.name
-    ORDER BY reviews_count DESC, users.name;
-"""
-
-POPULAR_GAMES_SQL = """
-    SELECT
-        games.id,
-        games.title,
-        COUNT(reviews.id) AS reviews_count,
-        ROUND(AVG(reviews.score), 1) AS average_rating
-    FROM games
-    JOIN reviews
-        ON reviews.game_id = games.id
-    GROUP BY games.id, games.title
-    HAVING COUNT(reviews.id) >= ?
-        AND AVG(reviews.score) >= ?
-    ORDER BY average_rating DESC, games.title;
-"""
-
-TOP_GAMES_SQL = """
-    SELECT
-        games.id,
-        games.title,
-        ROUND(AVG(reviews.score), 1) AS average_rating
-    FROM games
-    JOIN reviews
-        ON reviews.game_id = games.id
-    GROUP BY games.id, games.title
-    ORDER BY average_rating DESC, games.title
-    LIMIT 3;
-"""
-
-UNREVIEWED_GAMES_SQL = """
-    SELECT
-        games.id,
-        games.title
-    FROM games
-    WHERE games.id NOT IN (
-        SELECT reviews.game_id
-        FROM reviews
-    )
-    ORDER BY games.title;
-"""
+# Разрешённые значения параметра sort и соответствующие поля order_by().
+REVIEW_SORT_FIELDS = {
+    "id": ("id",),
+    "score": ("-score", "id"),
+    "game": ("game__title", "id"),
+    "user": ("user__name", "id"),
+}
+REVIEW_SORT_LABELS = {
+    "id": "порядку добавления",
+    "score": "оценке (сначала высокие)",
+    "game": "игре",
+    "user": "пользователю",
+}
+DEFAULT_REVIEW_SORT = "id"
 
 POPULAR_MIN_REVIEWS = 2
 POPULAR_MIN_RATING = 8
+TOP_GAMES_LIMIT = 3
+
+
+def _id_param(value):
+    """Вернуть идентификатор из GET-параметра или None, если он некорректен."""
+    return int(value) if value.isdigit() else None
 
 
 def reviews(request):
-    """Страница /reviews/: все отзывы с названием игры и именем автора."""
+    """Страница /reviews/: отзывы с фильтрами, поиском, сортировкой и страницами."""
+    query = request.GET.get("q", "").strip()
+    category = request.GET.get("category", "").strip()
+    user = request.GET.get("user", "").strip()
+    min_score = request.GET.get("min_score", "").strip()
+    with_comment = request.GET.get("with_comment") == "1"
+    sort = request.GET.get("sort", DEFAULT_REVIEW_SORT)
+    if sort not in REVIEW_SORT_FIELDS:
+        sort = DEFAULT_REVIEW_SORT
+    error = None
+
+    reviews_data = Review.objects.all()
+
+    # Фильтр по полю связанной модели: категория игры отзыва.
+    category_id = _id_param(category)
+    if category_id:
+        reviews_data = reviews_data.filter(game__category_id=category_id)
+
+    # Фильтр по внешнему ключу: автор отзыва.
+    user_id = _id_param(user)
+    if user_id:
+        reviews_data = reviews_data.filter(user_id=user_id)
+
+    if min_score:
+        score = _id_param(min_score)
+        if score is None or not MIN_SCORE <= score <= MAX_SCORE:
+            error = f"Оценка должна быть числом от {MIN_SCORE} до {MAX_SCORE}."
+        else:
+            reviews_data = reviews_data.filter(score__gte=score)
+
+    if with_comment:
+        # Исключаем отзывы без текста комментария.
+        reviews_data = reviews_data.exclude(comment="")
+
+    if query:
+        # Поиск по нескольким полям: комментарий, название игры, имя автора.
+        text = query.lower()
+        reviews_data = reviews_data.annotate(
+            comment_lower=Lower("comment"),
+            game_lower=Lower("game__title"),
+            user_lower=Lower("user__name"),
+        ).filter(
+            Q(comment_lower__contains=text)
+            | Q(game_lower__contains=text)
+            | Q(user_lower__contains=text),
+        )
+
+    # Только нужные шаблону поля; названия берутся из связанных моделей.
+    reviews_data = (
+        reviews_data.with_names()
+        .order_by(*REVIEW_SORT_FIELDS[sort])
+        .values("id", "score", "comment", "game_title", "user_name")
+    )
+
+    # Пагинация применяется после фильтрации и сортировки.
+    paginator = Paginator(reviews_data, REVIEWS_PER_PAGE)
+    page_obj = paginator.get_page(request.GET.get("page"))
+
     context = {
-        "reviews": fetch_all(REVIEWS_SQL),
+        "reviews": page_obj,
+        "page_obj": page_obj,
+        "query": query,
+        "selected_category": category,
+        "selected_user": user,
+        "min_score": min_score,
+        "with_comment": with_comment,
+        "sort": sort,
+        "sort_labels": REVIEW_SORT_LABELS,
+        "categories": Category.objects.order_by("name"),
+        "users": User.objects.order_by("name"),
+        "score_choices": range(MIN_SCORE, MAX_SCORE + 1),
+        "error": error,
     }
     return render(request, "ratings/review_list.html", context)
 
 
 def review_detail(request, review_id):
     """Страница /reviews/<id>/: отзыв со связанными игрой и пользователем."""
-    review = fetch_one(REVIEW_SQL, [review_id])
-    context = {
-        "review": review,
-    }
-    return render(
-        request,
-        "ratings/review_detail.html",
-        context,
-        status=404 if review is None else 200,
+    # Игра, её категория и автор загружаются одним запросом с JOIN.
+    review = get_object_or_404(
+        Review.objects.select_related("game__category", "user"),
+        pk=review_id,
     )
+    return render(request, "ratings/review_detail.html", {"review": review})
 
 
 def statistics(request):
     """Страница /reviews/statistics/: агрегаты и группировки по каталогу."""
+    summary = Review.objects.aggregate(
+        reviews_count=Count("id"),
+        average_score=Round(Avg("score"), 1),
+        min_score=Min("score"),
+        max_score=Max("score"),
+    )
+    summary["games_count"] = Game.objects.count()
+    summary["categories_count"] = Category.objects.count()
+    summary["users_count"] = User.objects.count()
+
+    # Строим от Category и User, чтобы записи без отзывов не пропали.
+    category_stats = (
+        Category.objects.annotate(
+            games_count=Count("games", distinct=True),
+            reviews_count=Count("games__reviews"),
+            average_score=Round(Avg("games__reviews__score"), 1),
+        )
+        .order_by("-games_count", "name")
+        .values("name", "games_count", "reviews_count", "average_score")
+    )
+    user_stats = (
+        User.objects.annotate(
+            user_name=F("name"),
+            reviews_count=Count("reviews"),
+            average_score=Coalesce(
+                Round(Avg("reviews__score"), 1),
+                Value(0.0),
+            ),
+        )
+        .order_by("-reviews_count", "name")
+        .values("user_name", "reviews_count", "average_score")
+    )
+
+    rated_games = Game.objects.with_rating().filter(reviews_count__gt=0)
     context = {
-        "summary": fetch_one(SUMMARY_SQL),
-        "category_stats": fetch_all(CATEGORY_STATS_SQL),
-        "user_stats": fetch_all(USER_STATS_SQL),
-        "popular_games": fetch_all(
-            POPULAR_GAMES_SQL,
-            [POPULAR_MIN_REVIEWS, POPULAR_MIN_RATING],
-        ),
+        "summary": summary,
+        "category_stats": category_stats,
+        "user_stats": user_stats,
+        # Условия на аннотации выполняются как HAVING.
+        "popular_games": rated_games.filter(
+            reviews_count__gte=POPULAR_MIN_REVIEWS,
+            average_rating__gte=POPULAR_MIN_RATING,
+        ).order_by("-average_rating", "title"),
         "popular_min_reviews": POPULAR_MIN_REVIEWS,
         "popular_min_rating": POPULAR_MIN_RATING,
-        "top_games": fetch_all(TOP_GAMES_SQL),
-        "unreviewed_games": fetch_all(UNREVIEWED_GAMES_SQL),
+        # Срез QuerySet превращается в LIMIT 3.
+        "top_games": rated_games.order_by("-average_rating", "title")[
+            :TOP_GAMES_LIMIT
+        ],
+        # Аналог NOT IN (SELECT game_id FROM reviews).
+        "unreviewed_games": Game.objects.exclude(
+            pk__in=Review.objects.values("game_id"),
+        ).order_by("title"),
     }
     return render(request, "ratings/statistics.html", context)

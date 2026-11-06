@@ -1,11 +1,13 @@
 """Тесты главной страницы, базового шаблона и обработчика ошибки 404."""
 
-from django.test import SimpleTestCase
+from django.test import TestCase
 from django.urls import reverse
 
 
-class HomepageTests(SimpleTestCase):
-    """Проверка цикла URL → view → SQL → context → template для homepage."""
+class HomepageTests(TestCase):
+    """Проверка цикла URL → view → ORM → context → template для homepage."""
+
+    fixtures = ["board_games"]
 
     def test_index_page(self):
         """Главная страница строится из шаблона и содержит навигацию."""
@@ -20,7 +22,7 @@ class HomepageTests(SimpleTestCase):
         self.assertContains(response, 'href="/reviews/statistics/"')
 
     def test_index_counts_from_database(self):
-        """Счётчики и категории главной страницы получены SQL-запросами."""
+        """Счётчики и категории главной страницы получены через ORM."""
         response = self.client.get(reverse("homepage:index"))
         self.assertContains(response, "Игр: 8")
         self.assertContains(response, "Отзывов: 12")

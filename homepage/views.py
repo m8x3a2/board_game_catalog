@@ -1,36 +1,26 @@
 """View-функции главной страницы и собственной страницы ошибки 404."""
 
+from django.db.models import Count
 from django.shortcuts import render
 
-from db.database import fetch_all, fetch_one
-
-SUMMARY_SQL = """
-    SELECT
-        (SELECT COUNT(*) FROM games) AS games_count,
-        (SELECT COUNT(*) FROM categories) AS categories_count,
-        (SELECT COUNT(*) FROM users) AS users_count,
-        (SELECT COUNT(*) FROM reviews) AS reviews_count;
-"""
-
-CATEGORIES_SQL = """
-    SELECT
-        categories.id,
-        categories.name,
-        categories.description,
-        COUNT(games.id) AS games_count
-    FROM categories
-    LEFT JOIN games
-        ON games.category_id = categories.id
-    GROUP BY categories.id, categories.name, categories.description
-    ORDER BY games_count DESC, categories.name;
-"""
+from catalog.models import Category, Game
+from members.models import User
+from ratings.models import Review
 
 
 def index(request):
-    """Главная страница: описание каталога, счётчики из SQLite и разделы."""
+    """Главная страница: описание каталога, счётчики из базы и разделы."""
     context = {
-        "summary": fetch_one(SUMMARY_SQL),
-        "categories": fetch_all(CATEGORIES_SQL),
+        "summary": {
+            "games_count": Game.objects.count(),
+            "categories_count": Category.objects.count(),
+            "users_count": User.objects.count(),
+            "reviews_count": Review.objects.count(),
+        },
+        # Категории без игр тоже выводятся: для них games_count = 0.
+        "categories": Category.objects.annotate(
+            games_count=Count("games"),
+        ).order_by("-games_count", "name"),
     }
     return render(request, "homepage/index.html", context)
 
