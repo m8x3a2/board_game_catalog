@@ -6,7 +6,7 @@ SQL-запросы ПР7 (sql/queries.sql) представления больш
 
 from django.db.models import Avg, Q
 from django.db.models.functions import Lower, Round
-from django.shortcuts import get_object_or_404, render
+from django.shortcuts import get_object_or_404, redirect, render
 
 from .models import Category, Game
 
@@ -53,14 +53,14 @@ def games(request):
     return render(request, "catalog/game_list.html", context)
 
 
-def game_detail(request, game_id):
-    """Страница /games/<id>/: карточка игры с отзывами или код 404."""
+def game_detail(request, slug):
+    """Страница /games/<slug>/: карточка игры с отзывами или код 404."""
     game = get_object_or_404(
         Game.objects.select_related("category"),
-        pk=game_id,
+        slug=slug,
     )
-    # Обратная связь related_name="reviews": отзывы этой игры.
-    game_reviews = game.reviews.with_names().order_by("id")
+    # Обратная связь related_name="reviews": опубликованные отзывы игры.
+    game_reviews = game.reviews.published().with_names().order_by("id")
     rating = game_reviews.aggregate(average=Round(Avg("score"), 1))
     average = rating["average"] or 0
     context = {
@@ -70,6 +70,13 @@ def game_detail(request, game_id):
         "game_reviews": game_reviews,
     }
     return render(request, "catalog/game_detail.html", context)
+
+
+def game_redirect(request, game_id):
+    """Старый адрес /games/<id>/: постоянное перенаправление на адрес со slug."""
+    game = get_object_or_404(Game, pk=game_id)
+    # redirect() получает адрес из game.get_absolute_url().
+    return redirect(game, permanent=True)
 
 
 def game_search(request):

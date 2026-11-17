@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 
-{% block title %}Отзыв №{{ review.id }} – Каталог настольных игр{% endblock %}
+{% block title %}Отзыв №{{ review.id }} – {{ site_name }}{% endblock %}
 
 {% block content %}
   <div class="card review-card">
@@ -8,7 +8,7 @@
       <h1 class="h3 card-title">Отзыв №{{ review.id }}</h1>
       <p class="card-text">
         <strong>Игра:</strong>
-        <a href="{% url 'catalog:detail' review.game_id %}">
+        <a href="{{ review.game.get_absolute_url }}">
           {{ review.game.title }}
         </a>
         <span class="text-muted">({{ review.game.category.name }})</span>

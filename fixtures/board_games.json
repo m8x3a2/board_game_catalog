@@ -1,262 +1,282 @@
 [
-{
-  "model": "catalog.category",
-  "pk": 1,
-  "fields": {
-    "name": "Стратегия",
-    "description": "Игры с планированием и тактикой"
+  {
+    "model": "catalog.category",
+    "pk": 1,
+    "fields": {
+      "name": "Стратегия",
+      "description": "Игры с планированием и тактикой"
+    }
+  },
+  {
+    "model": "catalog.category",
+    "pk": 2,
+    "fields": {
+      "name": "Семейная",
+      "description": "Игры для совместного досуга"
+    }
+  },
+  {
+    "model": "catalog.category",
+    "pk": 3,
+    "fields": {
+      "name": "Кооперативная",
+      "description": "Игроки вместе играют против игры"
+    }
+  },
+  {
+    "model": "catalog.category",
+    "pk": 4,
+    "fields": {
+      "name": "Вечеринка",
+      "description": "Лёгкие игры для большой компании"
+    }
+  },
+  {
+    "model": "catalog.category",
+    "pk": 5,
+    "fields": {
+      "name": "Детская",
+      "description": "Игры для самых маленьких игроков"
+    }
+  },
+  {
+    "model": "catalog.game",
+    "pk": 1,
+    "fields": {
+      "title": "Каркассон",
+      "slug": "karkasson-1",
+      "category": 1,
+      "release_year": 2000
+    }
+  },
+  {
+    "model": "catalog.game",
+    "pk": 2,
+    "fields": {
+      "title": "Билет на поезд",
+      "slug": "bilet-na-poezd-2",
+      "category": 2,
+      "release_year": 2004
+    }
+  },
+  {
+    "model": "catalog.game",
+    "pk": 3,
+    "fields": {
+      "title": "Колонизаторы",
+      "slug": "kolonizatory-3",
+      "category": 1,
+      "release_year": 1995
+    }
+  },
+  {
+    "model": "catalog.game",
+    "pk": 4,
+    "fields": {
+      "title": "Пандемия",
+      "slug": "pandemiia-4",
+      "category": 3,
+      "release_year": 2008
+    }
+  },
+  {
+    "model": "catalog.game",
+    "pk": 5,
+    "fields": {
+      "title": "Диксит",
+      "slug": "diksit-5",
+      "category": 4,
+      "release_year": 2008
+    }
+  },
+  {
+    "model": "catalog.game",
+    "pk": 6,
+    "fields": {
+      "title": "Кодовые имена",
+      "slug": "kodovye-imena-6",
+      "category": 4,
+      "release_year": 2015
+    }
+  },
+  {
+    "model": "catalog.game",
+    "pk": 7,
+    "fields": {
+      "title": "Азул",
+      "slug": "azul-7",
+      "category": 2,
+      "release_year": 2017
+    }
+  },
+  {
+    "model": "catalog.game",
+    "pk": 8,
+    "fields": {
+      "title": "Остров духов",
+      "slug": "ostrov-dukhov-8",
+      "category": 3,
+      "release_year": 2017
+    }
+  },
+  {
+    "model": "members.user",
+    "pk": 1,
+    "fields": {
+      "name": "Мария"
+    }
+  },
+  {
+    "model": "members.user",
+    "pk": 2,
+    "fields": {
+      "name": "Алексей"
+    }
+  },
+  {
+    "model": "members.user",
+    "pk": 3,
+    "fields": {
+      "name": "Ольга"
+    }
+  },
+  {
+    "model": "members.user",
+    "pk": 4,
+    "fields": {
+      "name": "Дмитрий"
+    }
+  },
+  {
+    "model": "ratings.review",
+    "pk": 1,
+    "fields": {
+      "game": 1,
+      "user": 1,
+      "score": 9,
+      "comment": "Отличная механика",
+      "status": "published"
+    }
+  },
+  {
+    "model": "ratings.review",
+    "pk": 2,
+    "fields": {
+      "game": 1,
+      "user": 2,
+      "score": 8,
+      "comment": "Интересно играть компанией",
+      "status": "published"
+    }
+  },
+  {
+    "model": "ratings.review",
+    "pk": 3,
+    "fields": {
+      "game": 2,
+      "user": 1,
+      "score": 8,
+      "comment": "Простые правила, подходит для всей семьи",
+      "status": "published"
+    }
+  },
+  {
+    "model": "ratings.review",
+    "pk": 4,
+    "fields": {
+      "game": 2,
+      "user": 3,
+      "score": 7,
+      "comment": "Хороша и для двоих",
+      "status": "published"
+    }
+  },
+  {
+    "model": "ratings.review",
+    "pk": 5,
+    "fields": {
+      "game": 3,
+      "user": 2,
+      "score": 9,
+      "comment": "Классика торговли и строительства",
+      "status": "published"
+    }
+  },
+  {
+    "model": "ratings.review",
+    "pk": 6,
+    "fields": {
+      "game": 3,
+      "user": 4,
+      "score": 6,
+      "comment": "Многое зависит от кубиков",
+      "status": "published"
+    }
+  },
+  {
+    "model": "ratings.review",
+    "pk": 7,
+    "fields": {
+      "game": 4,
+      "user": 3,
+      "score": 10,
+      "comment": "Лучший кооператив",
+      "status": "published"
+    }
+  },
+  {
+    "model": "ratings.review",
+    "pk": 8,
+    "fields": {
+      "game": 5,
+      "user": 1,
+      "score": 9,
+      "comment": "Красивые карты и много фантазии",
+      "status": "published"
+    }
+  },
+  {
+    "model": "ratings.review",
+    "pk": 9,
+    "fields": {
+      "game": 5,
+      "user": 4,
+      "score": 8,
+      "comment": "Весело в большой компании",
+      "status": "published"
+    }
+  },
+  {
+    "model": "ratings.review",
+    "pk": 10,
+    "fields": {
+      "game": 6,
+      "user": 2,
+      "score": 7,
+      "comment": "Нужно минимум четыре игрока",
+      "status": "published"
+    }
+  },
+  {
+    "model": "ratings.review",
+    "pk": 11,
+    "fields": {
+      "game": 7,
+      "user": 3,
+      "score": 9,
+      "comment": "Приятные компоненты",
+      "status": "published"
+    }
+  },
+  {
+    "model": "ratings.review",
+    "pk": 12,
+    "fields": {
+      "game": 7,
+      "user": 4,
+      "score": 8,
+      "comment": "",
+      "status": "published"
+    }
   }
-},
-{
-  "model": "catalog.category",
-  "pk": 2,
-  "fields": {
-    "name": "Семейная",
-    "description": "Игры для совместного досуга"
-  }
-},
-{
-  "model": "catalog.category",
-  "pk": 3,
-  "fields": {
-    "name": "Кооперативная",
-    "description": "Игроки вместе играют против игры"
-  }
-},
-{
-  "model": "catalog.category",
-  "pk": 4,
-  "fields": {
-    "name": "Вечеринка",
-    "description": "Лёгкие игры для большой компании"
-  }
-},
-{
-  "model": "catalog.category",
-  "pk": 5,
-  "fields": {
-    "name": "Детская",
-    "description": "Игры для самых маленьких игроков"
-  }
-},
-{
-  "model": "catalog.game",
-  "pk": 1,
-  "fields": {
-    "title": "Каркассон",
-    "category": 1,
-    "release_year": 2000
-  }
-},
-{
-  "model": "catalog.game",
-  "pk": 2,
-  "fields": {
-    "title": "Билет на поезд",
-    "category": 2,
-    "release_year": 2004
-  }
-},
-{
-  "model": "catalog.game",
-  "pk": 3,
-  "fields": {
-    "title": "Колонизаторы",
-    "category": 1,
-    "release_year": 1995
-  }
-},
-{
-  "model": "catalog.game",
-  "pk": 4,
-  "fields": {
-    "title": "Пандемия",
-    "category": 3,
-    "release_year": 2008
-  }
-},
-{
-  "model": "catalog.game",
-  "pk": 5,
-  "fields": {
-    "title": "Диксит",
-    "category": 4,
-    "release_year": 2008
-  }
-},
-{
-  "model": "catalog.game",
-  "pk": 6,
-  "fields": {
-    "title": "Кодовые имена",
-    "category": 4,
-    "release_year": 2015
-  }
-},
-{
-  "model": "catalog.game",
-  "pk": 7,
-  "fields": {
-    "title": "Азул",
-    "category": 2,
-    "release_year": 2017
-  }
-},
-{
-  "model": "catalog.game",
-  "pk": 8,
-  "fields": {
-    "title": "Остров духов",
-    "category": 3,
-    "release_year": 2017
-  }
-},
-{
-  "model": "members.user",
-  "pk": 1,
-  "fields": {
-    "name": "Мария"
-  }
-},
-{
-  "model": "members.user",
-  "pk": 2,
-  "fields": {
-    "name": "Алексей"
-  }
-},
-{
-  "model": "members.user",
-  "pk": 3,
-  "fields": {
-    "name": "Ольга"
-  }
-},
-{
-  "model": "members.user",
-  "pk": 4,
-  "fields": {
-    "name": "Дмитрий"
-  }
-},
-{
-  "model": "ratings.review",
-  "pk": 1,
-  "fields": {
-    "game": 1,
-    "user": 1,
-    "score": 9,
-    "comment": "Отличная механика"
-  }
-},
-{
-  "model": "ratings.review",
-  "pk": 2,
-  "fields": {
-    "game": 1,
-    "user": 2,
-    "score": 8,
-    "comment": "Интересно играть компанией"
-  }
-},
-{
-  "model": "ratings.review",
-  "pk": 3,
-  "fields": {
-    "game": 2,
-    "user": 1,
-    "score": 8,
-    "comment": "Простые правила, подходит для всей семьи"
-  }
-},
-{
-  "model": "ratings.review",
-  "pk": 4,
-  "fields": {
-    "game": 2,
-    "user": 3,
-    "score": 7,
-    "comment": "Хороша и для двоих"
-  }
-},
-{
-  "model": "ratings.review",
-  "pk": 5,
-  "fields": {
-    "game": 3,
-    "user": 2,
-    "score": 9,
-    "comment": "Классика торговли и строительства"
-  }
-},
-{
-  "model": "ratings.review",
-  "pk": 6,
-  "fields": {
-    "game": 3,
-    "user": 4,
-    "score": 6,
-    "comment": "Многое зависит от кубиков"
-  }
-},
-{
-  "model": "ratings.review",
-  "pk": 7,
-  "fields": {
-    "game": 4,
-    "user": 3,
-    "score": 10,
-    "comment": "Лучший кооператив"
-  }
-},
-{
-  "model": "ratings.review",
-  "pk": 8,
-  "fields": {
-    "game": 5,
-    "user": 1,
-    "score": 9,
-    "comment": "Красивые карты и много фантазии"
-  }
-},
-{
-  "model": "ratings.review",
-  "pk": 9,
-  "fields": {
-    "game": 5,
-    "user": 4,
-    "score": 8,
-    "comment": "Весело в большой компании"
-  }
-},
-{
-  "model": "ratings.review",
-  "pk": 10,
-  "fields": {
-    "game": 6,
-    "user": 2,
-    "score": 7,
-    "comment": "Нужно минимум четыре игрока"
-  }
-},
-{
-  "model": "ratings.review",
-  "pk": 11,
-  "fields": {
-    "game": 7,
-    "user": 3,
-    "score": 9,
-    "comment": "Приятные компоненты"
-  }
-},
-{
-  "model": "ratings.review",
-  "pk": 12,
-  "fields": {
-    "game": 7,
-    "user": 4,
-    "score": 8,
-    "comment": ""
-  }
-}
 ]

@@ -15,7 +15,7 @@ def index(request):
             "games_count": Game.objects.count(),
             "categories_count": Category.objects.count(),
             "users_count": User.objects.count(),
-            "reviews_count": Review.objects.count(),
+            "reviews_count": Review.objects.published().count(),
         },
         # Категории без игр тоже выводятся: для них games_count = 0.
         "categories": Category.objects.annotate(
