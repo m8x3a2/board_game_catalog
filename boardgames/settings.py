@@ -28,6 +28,9 @@ DEBUG = True
 
 ALLOWED_HOSTS = ["localhost", "127.0.0.1"]
 
+# Адреса, для которых показывается Django Debug Toolbar (только локально).
+INTERNAL_IPS = ["127.0.0.1"]
+
 
 # Application definition
 
@@ -42,10 +45,14 @@ INSTALLED_APPS = [
     "catalog",
     "members",
     "ratings",
+    # Панель отладки: SQL-запросы, время ответа, шаблоны и контекст.
+    "debug_toolbar",
 ]
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    # Middleware панели отладки добавляет её HTML в ответы страниц.
+    "debug_toolbar.middleware.DebugToolbarMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
@@ -66,6 +73,8 @@ TEMPLATES = [
                 "django.template.context_processors.request",
                 "django.contrib.auth.context_processors.auth",
                 "django.contrib.messages.context_processors.messages",
+                # Общие данные каталога: название сайта и число игр.
+                "catalog.context_processors.catalog_context",
             ],
         },
     },

@@ -4,14 +4,14 @@
     <a class="navbar-brand d-flex align-items-center" href="{% url 'homepage:index' %}">
       <img
         src="{% static 'homepage/img/logo.png' %}"
-        alt="Каталог настольных игр"
+        alt="{{ site_name }}"
         class="site-logo"
       >
-      Каталог настольных игр
+      {{ site_name }}
     </a>
     <div class="navbar-nav flex-wrap">
       <a class="nav-link" href="{% url 'homepage:index' %}">Главная</a>
-      <a class="nav-link" href="{% url 'catalog:list' %}">Игры</a>
+      <a class="nav-link" href="{% url 'catalog:list' %}">Игры ({{ games_count }})</a>
       <a class="nav-link" href="{% url 'ratings:list' %}">Отзывы</a>
       <a class="nav-link" href="{% url 'ratings:statistics' %}">Статистика</a>
     </div>
