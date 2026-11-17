@@ -63,7 +63,7 @@ class Game(models.Model):
     """Настольная игра; каждая игра относится к одной категории."""
 
     title = models.CharField(
-        max_length=200,
+        max_length=250,
         verbose_name="Название",
     )
 
