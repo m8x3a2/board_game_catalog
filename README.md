@@ -30,6 +30,9 @@
 - Bootstrap 5.3 (через CDN) — базовая вёрстка;
 - SQLite и модуль `sqlite3` — база данных и SQL-запросы (ПР7);
 - Django ORM — модели, миграции и запросы к базе данных (ПР9);
+- Django Admin — административная панель (ПР10);
+- Django Debug Toolbar — анализ SQL-запросов страниц (ПР10);
+- Unidecode — транслитерация названий игр для адресов страниц (ПР10);
 - JSON — исходные данные и хранилище консольной версии;
 - pytest — автоматизированные тесты;
 - flake8 — проверка качества кода.
@@ -45,9 +48,9 @@
 | Модель | Приложение | Поля | Связи |
 |---|---|---|---|
 | `Category` | `catalog` | `name` (CharField, unique), `description` (TextField, blank) | — |
-| `Game` | `catalog` | `title` (CharField), `release_year` (PositiveSmallIntegerField) | `category` → `Category`, `on_delete=PROTECT`, `related_name="games"` |
+| `Game` | `catalog` | `title` (CharField), `slug` (SlugField, unique, ПР10), `release_year` (PositiveSmallIntegerField) | `category` → `Category`, `on_delete=PROTECT`, `related_name="games"` |
 | `User` | `members` | `name` (CharField) | — |
-| `Review` | `ratings` | `score` (PositiveSmallIntegerField, 0–10, `CheckConstraint`), `comment` (TextField, blank) | `game` → `Game`, `CASCADE`, `related_name="reviews"`; `user` → `User`, `PROTECT`, `related_name="reviews"` |
+| `Review` | `ratings` | `score` (PositiveSmallIntegerField, 0–10, `CheckConstraint`), `comment` (TextField, blank), `status` (TextChoices, ПР10), `is_positive` (GeneratedField, ПР10) | `game` → `Game`, `CASCADE`, `related_name="reviews"`; `user` → `User`, `PROTECT`, `related_name="reviews"` |
 
 Первичные ключи `id` создаются Django автоматически (`BigAutoField`). Все связи — «многие к одному»
 (`ForeignKey`), внешние ключи хранятся в столбцах `category_id`, `game_id`, `user_id`.
@@ -61,6 +64,69 @@
 `Review.objects.with_names()` — название игры и имя автора. Модель `User` — пользователь предметной
 области, а не встроенная модель аутентификации Django; приложение названо `members`, чтобы не
 конфликтовать с модулем `users.py` из ПР3.
+
+## Административная панель и ORM (ПР10)
+
+### Вход в административную панель
+```powershell
+python manage.py createsuperuser   # учётная запись Django, не members.User каталога
+python manage.py runserver         # затем открыть http://127.0.0.1:8000/admin/
+```
+Названия приложений (`AppConfig.verbose_name`), моделей (`Meta.verbose_name`) и полей
+(`verbose_name`, `help_text`) заданы на русском языке, `LANGUAGE_CODE = "ru-RU"`. Заголовки панели
+заданы в `boardgames/urls.py` (`admin.site.site_header` и др.).
+
+### Настройки `ModelAdmin`
+| Модель | Столбцы и ссылки | Поиск | Фильтры | Прочее |
+|---|---|---|---|---|
+| `Category` | `id`, `name`, число игр (`annotate`), описание | `name`, `description` | — | inline игр категории (`GameInline`) |
+| `Game` | `id`, `title`, категория, год, число отзывов, средняя оценка, ссылка на сайт | `title`, `category__name` | категория, год | `list_editable = ("release_year",)`, `list_select_related`, `readonly_fields` (`id`, `slug`), inline отзывов, `view_on_site` |
+| `User` (`members`) | `id`, `name`, число отзывов | `name` | — | inline отзывов пользователя |
+| `Review` | `id`, игра, категория игры, пользователь, оценка, «положительный», статус | `comment`, `game__title`, `user__name` | статус, положительный, оценка, категория | `autocomplete_fields`, `list_select_related`, действия «Скрыть / Опубликовать выбранные отзывы» |
+
+Во всех списках заданы `ordering` и `list_per_page = 20`. Удаление через inline отключено
+(`can_delete = False`): отзыв скрывается сменой статуса, а не удаляется. Права проверены на группе
+«Модераторы каталога» (просмотр, добавление и изменение игр без `delete_game`): кнопка удаления
+недоступна, адрес удаления возвращает 403. Администрирование не заменяет бизнес-правила модели:
+ограничение оценки 0–10 проверяет `CheckConstraint` базы данных.
+
+Встроенные `LIKE` и `LOWER()` SQLite меняют регистр только латиницы, поэтому в `catalog/apps.py`
+для каждого соединения регистрируются их Python-версии: поиск «кар» в админ-панели находит «Каркассон».
+
+### Статус отзыва и менеджер
+`Review.Status(TextChoices)`: `published` («Опубликован»), `pending` («На модерации»),
+`hidden` («Скрыт»). На сайте, в рейтинге игр и в статистике оценок учитываются только опубликованные
+отзывы; скрытые записи остаются в базе. Менеджер `ReviewManager` построен через
+`Manager.from_queryset(ReviewQuerySet)`:
+
+```python
+Review.objects.published()          # только опубликованные
+Review.objects.pending()            # на модерации
+Review.objects.hidden()             # скрытые
+Review.objects.published().for_game(game)
+game.reviews.published()            # методы доступны и через related_name
+review.hide(); review.publish()     # смена статуса без удаления записи
+```
+`Review.objects.all()` по-прежнему возвращает все отзывы. Миграции: `0002_review_status` (поле),
+`0003_set_review_statuses` (миграция данных `RunPython`: существующим отзывам — `published`).
+
+### Вычисляемое поле, slug и контекстный процессор
+- `Review.is_positive` — `GeneratedField` (`score >= 7`, `db_persist=True`): значение вычисляет SQLite.
+- `Game.slug` — латинский идентификатор вида `karkasson-1` (Unidecode + `slugify()` + `id`);
+  создаётся в `Game.save()` и не меняется при переименовании. Миграции: `0003_game_slug` (поле без
+  уникальности) → `0004_populate_game_slugs` (заполнение) → `0005_alter_game_slug` (`unique=True`).
+- `Game.get_absolute_url()` строит адрес через `reverse("catalog:detail", kwargs={"slug": ...})`;
+  используется в шаблонах, в `redirect()` и в ссылке «Смотреть на сайте» админ-панели.
+- `catalog.context_processors.catalog_context` передаёт во все шаблоны `site_name` и `games_count`
+  (заголовок, навигация «Игры (8)», подвал).
+
+### Django Debug Toolbar
+Подключена в `settings.py` (`INSTALLED_APPS`, `DebugToolbarMiddleware`, `INTERNAL_IPS = ["127.0.0.1"]`)
+и в `urls.py` при `DEBUG = True`. Панель видна при открытии сайта по адресу `http://127.0.0.1:8000/`.
+Результаты анализа: список игр — 2 запроса (игры с категорией и рейтингом одним `JOIN`/`GROUP BY` и
+подсчёт игр контекстного процессора); список отзывов — 5 запросов (подсчёт для пагинации, подсчёт игр,
+два справочника фильтров и одна страница с `LIMIT 5`); отзыв — 2 запроса (`select_related` объединяет
+отзыв, игру, категорию и пользователя). Запросов на каждую строку (N+1) нет.
 
 ## Классы предметной области ПР3 (пакет `models/`)
 
@@ -85,10 +151,13 @@
 | `/` | главная: описание каталога, статистика и навигация | `homepage.views.index()` |
 | `/games/?sort=…` | список игр с категорией, числом отзывов и средней оценкой; сортировка | `catalog.views.games()` |
 | `/games/search/` | подбор игр: название или категория, категория, год, минимальная оценка | `catalog.views.game_search()` |
-| `/games/<int:game_id>/` | карточка игры и её отзывы | `catalog.views.game_detail()` |
-| `/reviews/?q=…&category=…&user=…&min_score=…&with_comment=1&sort=…&page=…` | отзывы: поиск, фильтры, сортировка, по 5 на странице | `ratings.views.reviews()` |
-| `/reviews/statistics/` | статистика: агрегаты, группировки, популярные игры | `ratings.views.statistics()` |
+| `/games/<slug:slug>/` | карточка игры и её опубликованные отзывы, например `/games/karkasson-1/` | `catalog.views.game_detail()` |
+| `/games/<int:game_id>/` | старый адрес: перенаправление 301 на адрес со slug | `catalog.views.game_redirect()` |
+| `/reviews/?q=…&category=…&user=…&min_score=…&with_comment=1&sort=…&page=…` | опубликованные отзывы: поиск, фильтры, сортировка, по 5 на странице | `ratings.views.reviews()` |
+| `/reviews/statistics/` | статистика: отзывы по статусам, агрегаты, группировки, популярные игры | `ratings.views.statistics()` |
 | `/reviews/<int:review_id>/` | отзыв: игра, категория, пользователь, оценка, комментарий | `ratings.views.review_detail()` |
+| `/admin/` | административная панель Django | `django.contrib.admin` |
+| `/__debug__/` | служебные адреса Django Debug Toolbar (только при `DEBUG = True`) | `debug_toolbar` |
 | любой другой адрес | собственная страница 404 | `homepage.views.page_not_found()` |
 
 Если игра или отзыв с указанным идентификатором не найдены, `get_object_or_404()` возвращает
@@ -134,11 +203,11 @@
 | Пространство имён | Маршрут | Адрес |
 |---|---|---|
 | `homepage` | `homepage:index` | `/` |
-| `catalog` | `catalog:list`, `catalog:detail` | `/games/`, `/games/<int:game_id>/` |
+| `catalog` | `catalog:list`, `catalog:detail` | `/games/`, `/games/<slug:slug>/` |
 | `ratings` | `ratings:list`, `ratings:detail` | `/reviews/`, `/reviews/<int:review_id>/` |
 
-Ссылки в шаблонах формируются тегом `{% url %}`, например `{% url 'catalog:detail' game.id %}`,
-жёстко заданные адреса не используются.
+Ссылки в шаблонах формируются тегом `{% url %}`, а на карточку игры — методом модели
+`{{ game.get_absolute_url }}` (ПР10); жёстко заданные адреса не используются.
 
 ### Статические файлы
 Каталог `homepage/static/homepage/`: `css/style.css` (собственные стили карточек, бейджей,
@@ -390,8 +459,10 @@ board_game_catalog/
 │   └── views.py
 │
 ├── catalog/               # Django-приложение: игры (/games/)
-│   ├── models.py          # Category, Game (ПР9)
-│   ├── migrations/0001_initial.py
+│   ├── models.py          # Category, Game (ПР9), slug и get_absolute_url (ПР10)
+│   ├── admin.py           # CategoryAdmin, GameAdmin, inline-формы (ПР10)
+│   ├── context_processors.py  # site_name и games_count для шаблонов (ПР10)
+│   ├── migrations/        # 0001–0005
 │   ├── templates/catalog/
 │   │   ├── game_list.html
 │   │   ├── game_search.html
@@ -401,12 +472,13 @@ board_game_catalog/
 │
 ├── members/               # Django-приложение: пользователи каталога (ПР9)
 │   ├── models.py          # User
-│   ├── admin.py
+│   ├── admin.py           # UserAdmin с inline отзывов (ПР10)
 │   └── migrations/0001_initial.py
 │
 ├── ratings/               # Django-приложение: отзывы (/reviews/)
-│   ├── models.py          # Review (ПР9)
-│   ├── migrations/0001_initial.py
+│   ├── models.py          # Review (ПР9), статус, менеджер, is_positive (ПР10)
+│   ├── admin.py           # ReviewAdmin: фильтры, действия (ПР10)
+│   ├── migrations/        # 0001–0004
 │   ├── templates/ratings/
 │   │   ├── review_list.html
 │   │   ├── review_detail.html
@@ -459,6 +531,7 @@ pip install -r requirements.txt
 python manage.py migrate               # создать таблицы моделей в db.sqlite3
 python db/import_sqlite_to_orm.py      # перенести данные из data/board_games.sqlite
 # или: python manage.py loaddata board_games
+python manage.py createsuperuser       # учётная запись для /admin/
 python manage.py runserver
 ```
 
@@ -474,7 +547,8 @@ python main.py
 
 ```powershell
 pytest -v                  # тесты классов, функций ПР3 и слоя БД: схема, импорт, внешние ключи, queries.sql
-python manage.py test      # тесты моделей и страниц: связи, CRUD, on_delete, фильтры, сортировка, пагинация, 404
+python manage.py test      # тесты моделей, страниц и админ-панели: связи, CRUD, on_delete, фильтры, пагинация, 404,
+                           # статусы и менеджер отзывов, GeneratedField, slug, контекстный процессор, права
 ```
 
 ## Проверка качества кода
@@ -488,6 +562,8 @@ python manage.py showmigrations catalog members ratings
 
 ## Зависимости
 - `Django==5.2.*` — веб-фреймворк;
+- `django-debug-toolbar` — панель отладки и анализ SQL-запросов;
+- `Unidecode` — транслитерация названий игр в slug;
 - `pytest` — автоматизированные тесты;
 - `flake8` — проверка качества кода.
 
@@ -530,6 +606,19 @@ python manage.py showmigrations catalog members ratings
 - список игр — сортировка; список отзывов — поиск по нескольким полям, фильтры по категории игры,
   пользователю, оценке и наличию комментария, сортировка и пагинация с сохранением параметров;
 - модели зарегистрированы в админ-панели.
+
+## Текущий этап разработки (ПР10)
+
+- административная панель: `ModelAdmin` для всех моделей (столбцы, ссылки, поиск по связанным полям,
+  фильтры, сортировка, `list_per_page`, `list_editable`, `readonly_fields`, inline-формы, вычисляемые
+  столбцы с `annotate()`, `list_select_related`, `autocomplete_fields`, массовые действия, `view_on_site`),
+  проверка прав на группе без права удаления;
+- статус отзыва `TextChoices` с миграцией данных и менеджер `published()/pending()/hidden()/for_game()`;
+  скрытые отзывы не влияют на рейтинг, список, карточку и статистику;
+- `GeneratedField` `Review.is_positive`, `help_text` у полей, slug и `get_absolute_url()` у `Game`,
+  перенаправление старых адресов `/games/<id>/`;
+- контекстный процессор `catalog_context`, Django Debug Toolbar и анализ SQL-запросов;
+- поиск в админ-панели без учёта регистра кириллицы (`LIKE` для SQLite).
 
 Планируется:
 - формы добавления отзывов и игр;

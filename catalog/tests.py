@@ -1,10 +1,16 @@
 """Тесты моделей и страниц раздела игр."""
 
+from django.contrib.auth.models import Group, Permission
+from django.contrib.auth.models import User as AuthUser
 from django.db.models import ProtectedError
 from django.test import TestCase
 from django.urls import reverse
 
-from .models import Category, Game
+from members.models import User
+from ratings.models import Review
+
+from .context_processors import SITE_NAME
+from .models import Category, Game, make_base_slug
 
 
 class CatalogModelTests(TestCase):
@@ -30,6 +36,107 @@ class CatalogModelTests(TestCase):
         self.assertEqual(game.average_rating, 0)
 
 
+class GameSlugTests(TestCase):
+    """Поле slug, метод save() и get_absolute_url() модели Game."""
+
+    fixtures = ["board_games"]
+
+    def test_base_slug_is_transliterated(self):
+        """Русское название переводится в латиницу для адреса страницы."""
+        self.assertEqual(make_base_slug("Билет на поезд"), "bilet-na-poezd")
+        self.assertEqual(make_base_slug("!!!"), "game")
+
+    def test_new_game_gets_unique_slug(self):
+        """Новая игра получает slug с id, одинаковые названия не конфликтуют."""
+        first = Game.objects.create(
+            title="Каркассон", category_id=1, release_year=2020,
+        )
+        second = Game.objects.create(
+            title="Каркассон", category_id=1, release_year=2021,
+        )
+        self.assertEqual(first.slug, f"karkasson-{first.pk}")
+        self.assertNotEqual(first.slug, second.slug)
+        self.assertEqual(first.get_absolute_url(), f"/games/karkasson-{first.pk}/")
+
+    def test_slug_is_kept_after_rename(self):
+        """Переименование не меняет адрес уже существующей страницы."""
+        game = Game.objects.get(pk=1)
+        game.title = "Каркассон: Охотники"
+        game.save()
+        game.refresh_from_db()
+        self.assertEqual(game.slug, "karkasson-1")
+
+
+class CatalogContextProcessorTests(TestCase):
+    """Контекстный процессор catalog_context."""
+
+    fixtures = ["board_games"]
+
+    def test_common_data_in_every_template(self):
+        """Название сайта и число игр доступны в шаблонах разных страниц."""
+        for url in (reverse("homepage:index"), reverse("ratings:list")):
+            response = self.client.get(url)
+            self.assertEqual(response.context["site_name"], SITE_NAME)
+            self.assertEqual(response.context["games_count"], 8)
+            self.assertContains(response, "Игры (8)")
+
+
+class CatalogAdminTests(TestCase):
+    """Административная панель: списки, поиск, inline-формы и права."""
+
+    fixtures = ["board_games"]
+
+    def setUp(self):
+        """Войти суперпользователем Django (это не members.User каталога)."""
+        admin = AuthUser.objects.create_superuser("admin", "", "test-pass-1")
+        self.client.force_login(admin)
+
+    def test_changelists_open(self):
+        """Списки всех моделей проекта открываются и содержат данные."""
+        for name in (
+            "catalog_category", "catalog_game", "members_user", "ratings_review",
+        ):
+            response = self.client.get(reverse(f"admin:{name}_changelist"))
+            self.assertEqual(response.status_code, 200, name)
+        response = self.client.get(reverse("admin:catalog_game_changelist"))
+        self.assertContains(response, "Каркассон")
+        self.assertContains(response, 'href="/games/karkasson-1/"')
+
+    def test_game_search_by_category(self):
+        """Поиск игр работает и по полю связанной модели category__name."""
+        response = self.client.get(
+            reverse("admin:catalog_game_changelist"), {"q": "кооператив"},
+        )
+        self.assertEqual(response.context["cl"].result_count, 2)
+
+    def test_game_page_has_reviews_inline(self):
+        """На странице игры показаны её отзывы и ссылка на сайт."""
+        response = self.client.get(reverse("admin:catalog_game_change", args=[1]))
+        self.assertContains(response, "Отличная механика")
+        self.assertContains(response, "karkasson-1")
+
+    def test_user_page_has_reviews_inline(self):
+        """На странице пользователя каталога показаны его отзывы."""
+        user = User.objects.get(pk=1)
+        response = self.client.get(reverse("admin:members_user_change", args=[1]))
+        formset = response.context["inline_admin_formsets"][0].formset
+        self.assertEqual(len(formset.forms), user.reviews.count())
+
+    def test_staff_without_delete_permission(self):
+        """Сотрудник группы без delete_game не может удалить игру."""
+        group = Group.objects.create(name="Модераторы каталога")
+        group.permissions.set(Permission.objects.filter(
+            codename__in=["view_game", "add_game", "change_game"],
+        ))
+        staff = AuthUser.objects.create_user("moderator", "", "pass", is_staff=True)
+        staff.groups.add(group)
+        self.client.force_login(staff)
+        changelist = self.client.get(reverse("admin:catalog_game_changelist"))
+        self.assertEqual(changelist.status_code, 200)
+        delete_url = reverse("admin:catalog_game_delete", args=[8])
+        self.assertEqual(self.client.get(delete_url).status_code, 403)
+
+
 class CatalogTests(TestCase):
     """Проверка страниц /games/, /games/<id>/ и /games/search/."""
 
@@ -38,7 +145,10 @@ class CatalogTests(TestCase):
     def test_named_urls(self):
         """Именованные маршруты пространства имён catalog строят адреса."""
         self.assertEqual(reverse("catalog:list"), "/games/")
-        self.assertEqual(reverse("catalog:detail", args=[1]), "/games/1/")
+        self.assertEqual(
+            reverse("catalog:detail", kwargs={"slug": "karkasson-1"}),
+            "/games/karkasson-1/",
+        )
         self.assertEqual(reverse("catalog:search"), "/games/search/")
 
     def test_games_list(self):
@@ -48,7 +158,7 @@ class CatalogTests(TestCase):
         self.assertTemplateUsed(response, "catalog/game_list.html")
         self.assertTemplateUsed(response, "catalog/includes/game_card.html")
         self.assertContains(response, "Каркассон")
-        self.assertContains(response, 'href="/games/1/"')
+        self.assertContains(response, 'href="/games/karkasson-1/"')
         self.assertContains(response, "Всего игр: 8")
         self.assertContains(response, 'href="/games/search/"')
 
@@ -65,7 +175,7 @@ class CatalogTests(TestCase):
 
     def test_game_detail(self):
         """Карточка игры показывает категорию, рейтинг и отзывы."""
-        response = self.client.get(reverse("catalog:detail", args=[1]))
+        response = self.client.get(Game.objects.get(pk=1).get_absolute_url())
         self.assertEqual(response.status_code, 200)
         self.assertTemplateUsed(response, "catalog/game_detail.html")
         self.assertContains(response, "Стратегия")
@@ -75,16 +185,30 @@ class CatalogTests(TestCase):
 
     def test_game_without_reviews(self):
         """Игра без отзывов получает оценку 0 и сообщение «Отзывов пока нет»."""
-        response = self.client.get(reverse("catalog:detail", args=[8]))
+        response = self.client.get("/games/ostrov-dukhov-8/")
         self.assertContains(response, "Остров духов")
         self.assertContains(response, "Пока нет оценок")
         self.assertContains(response, "Отзывов пока нет.")
 
     def test_missing_game_returns_404(self):
         """Несуществующая игра: get_object_or_404 возвращает код 404."""
-        response = self.client.get("/games/999/")
+        response = self.client.get("/games/net-takoi-igry-999/")
         self.assertEqual(response.status_code, 404)
         self.assertTemplateUsed(response, "homepage/404.html")
+        self.assertEqual(self.client.get("/games/999/").status_code, 404)
+
+    def test_old_id_url_redirects_to_slug(self):
+        """Старый адрес /games/<id>/ постоянно перенаправляет на адрес со slug."""
+        response = self.client.get("/games/1/")
+        self.assertRedirects(response, "/games/karkasson-1/", status_code=301)
+
+    def test_hidden_review_is_not_counted(self):
+        """Скрытый отзыв не показывается в карточке и не входит в рейтинг."""
+        Review.objects.get(pk=1).hide()
+        game = Game.objects.with_rating().get(pk=1)
+        self.assertEqual(game.reviews_count, 1)
+        response = self.client.get(game.get_absolute_url())
+        self.assertNotContains(response, "Отличная механика")
 
     def test_search_form_without_parameters(self):
         """Без параметров показывается только форма подбора."""

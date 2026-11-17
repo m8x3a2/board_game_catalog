@@ -1,5 +1,6 @@
 """Тесты модели отзыва и страниц раздела отзывов и статистики."""
 
+from django.contrib.auth.models import User as AuthUser
 from django.db import IntegrityError
 from django.db.models import ProtectedError
 from django.test import TestCase
@@ -51,6 +52,95 @@ class ReviewModelTests(TestCase):
         """Оценка вне диапазона 0–10 отклоняется базой данных."""
         with self.assertRaises(IntegrityError):
             Review.objects.create(game_id=1, user_id=1, score=11)
+
+
+class ReviewStatusTests(TestCase):
+    """Статусы отзыва (TextChoices), менеджер и вычисляемое поле."""
+
+    fixtures = ["board_games"]
+
+    def setUp(self):
+        """Скрыть один отзыв и отправить другой на модерацию."""
+        Review.objects.get(pk=1).hide()
+        Review.objects.filter(pk=2).update(status=Review.Status.PENDING)
+
+    def login_admin(self):
+        """Войти суперпользователем Django."""
+        admin = AuthUser.objects.create_superuser("admin", "", "test-pass-1")
+        self.client.force_login(admin)
+
+    def test_manager_methods(self):
+        """published(), pending(), hidden() делят все отзывы без пересечений."""
+        self.assertEqual(Review.objects.count(), 12)
+        self.assertEqual(Review.objects.published().count(), 10)
+        self.assertEqual(Review.objects.pending().count(), 1)
+        self.assertEqual(Review.objects.hidden().count(), 1)
+        # Оба изменённых отзыва относятся к игре 1, у игры 3 все опубликованы.
+        self.assertEqual(Review.objects.published().for_game(1).count(), 0)
+        self.assertEqual(
+            Review.objects.published().for_game(3).count(),
+            Review.objects.filter(game_id=3).count(),
+        )
+
+    def test_related_manager_has_methods(self):
+        """Методы QuerySet доступны и через обратную связь game.reviews."""
+        game = Game.objects.get(pk=1)
+        ids = game.reviews.published().values_list("id", flat=True)
+        self.assertNotIn(1, ids)
+
+    def test_publish_returns_review(self):
+        """Метод publish() возвращает скрытый отзыв на сайт."""
+        Review.objects.get(pk=1).publish()
+        self.assertTrue(Review.objects.published().filter(pk=1).exists())
+
+    def test_is_positive_is_generated_by_database(self):
+        """is_positive пересчитывается базой при изменении оценки."""
+        review = Review.objects.create(game_id=8, user_id=1, score=9)
+        review.refresh_from_db()
+        self.assertTrue(review.is_positive)
+        review.score = 3
+        review.save()
+        review.refresh_from_db()
+        self.assertFalse(review.is_positive)
+
+    def test_site_shows_only_published(self):
+        """Список и карточка отзыва не показывают скрытые и непроверенные."""
+        response = self.client.get(reverse("ratings:list"))
+        self.assertContains(response, "Всего отзывов: 10")
+        self.assertEqual(self.client.get("/reviews/1/").status_code, 404)
+        self.assertEqual(self.client.get("/reviews/2/").status_code, 404)
+
+    def test_statistics_by_status(self):
+        """Статистика считает отзывы каждого статуса отдельно."""
+        response = self.client.get(reverse("ratings:statistics"))
+        stats = response.context["status_stats"]
+        self.assertEqual(
+            (stats["total"], stats["published"], stats["pending"], stats["hidden"]),
+            (12, 10, 1, 1),
+        )
+        self.assertEqual(response.context["summary"]["reviews_count"], 10)
+
+    def test_admin_actions(self):
+        """Действия админ-панели скрывают и публикуют выбранные отзывы."""
+        self.login_admin()
+        url = reverse("admin:ratings_review_changelist")
+        self.client.post(url, {"action": "hide_reviews", "_selected_action": [3, 4]})
+        self.assertEqual(Review.objects.hidden().count(), 3)
+        response = self.client.post(
+            url,
+            {"action": "publish_reviews", "_selected_action": [1, 2, 3, 4]},
+            follow=True,
+        )
+        self.assertContains(response, "Опубликовано отзывов: 4.")
+        self.assertEqual(Review.objects.published().count(), 12)
+
+    def test_admin_filter_by_status(self):
+        """Фильтр списка отзывов в админ-панели по статусу."""
+        self.login_admin()
+        response = self.client.get(
+            reverse("admin:ratings_review_changelist"), {"status__exact": "hidden"},
+        )
+        self.assertEqual(response.context["cl"].result_count, 1)
 
 
 class RatingsTests(TestCase):
@@ -132,7 +222,7 @@ class RatingsTests(TestCase):
         self.assertTemplateUsed(response, "ratings/review_detail.html")
         self.assertContains(response, "Каркассон")
         self.assertContains(response, "Стратегия")
-        self.assertContains(response, 'href="/games/1/"')
+        self.assertContains(response, 'href="/games/karkasson-1/"')
         self.assertContains(response, "9/10")
 
     def test_missing_review_returns_404(self):
