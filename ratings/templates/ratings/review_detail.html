@@ -27,7 +27,14 @@
     </div>
   </div>
 
-  <a href="{% url 'ratings:list' %}" class="btn btn-outline-secondary mt-3">
-    ← к списку отзывов
-  </a>
+  <div class="d-flex flex-wrap gap-2 mt-3">
+    <a href="{% url 'ratings:list' %}" class="btn btn-outline-secondary">← к списку отзывов</a>
+    {% if perms.ratings.change_review %}
+      <a href="{% url 'ratings:edit' review.pk %}" class="btn btn-primary">Редактировать</a>
+      <form method="post" action="{% url 'ratings:hide' review.pk %}">
+        {% csrf_token %}
+        <button type="submit" class="btn btn-outline-danger">Скрыть отзыв</button>
+      </form>
+    {% endif %}
+  </div>
 {% endblock %}

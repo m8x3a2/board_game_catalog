@@ -4,6 +4,7 @@
 (data/board_games.sqlite), но управляются миграциями Django.
 """
 
+from django.core.exceptions import ValidationError
 from django.db import models
 from django.db.models import Avg, Count, Q, Value
 from django.db.models.functions import Coalesce, Round
@@ -15,6 +16,13 @@ from models.game import rating_label
 
 # Длина базовой части slug: к ней добавляется «-<id>», всё вместе ≤ 255.
 SLUG_BASE_LENGTH = 240
+MAX_IMAGE_SIZE = 5 * 1024 * 1024
+
+
+def validate_image_size(image):
+    """Ограничить размер изображения, загружаемого через форму."""
+    if image.size > MAX_IMAGE_SIZE:
+        raise ValidationError("Размер изображения не должен превышать 5 МБ.")
 
 
 def make_base_slug(title):
@@ -108,6 +116,14 @@ class Game(models.Model):
     release_year = models.PositiveSmallIntegerField(
         verbose_name="Год выпуска",
         help_text="Год первого издания игры, например 1995.",
+    )
+
+    image = models.ImageField(
+        upload_to="games/",
+        blank=True,
+        validators=[validate_image_size],
+        verbose_name="Изображение",
+        help_text="Необязательное поле. Максимальный размер файла — 5 МБ.",
     )
 
     objects = GameQuerySet.as_manager()

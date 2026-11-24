@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+
+{% block title %}Добавление игры – {{ site_name }}{% endblock %}
+
+{% block content %}
+  <h1>Добавление игры</h1>
+  {% url 'catalog:list' as cancel_url %}
+  {% include "includes/model_form.html" with submit_label="Добавить игру" %}
+{% endblock %}

@@ -3,90 +3,34 @@
 {% block title %}Отзывы – {{ site_name }}{% endblock %}
 
 {% block content %}
-  <h1>Отзывы</h1>
+  <div class="d-flex justify-content-between align-items-center flex-wrap mb-2">
+    <h1>Отзывы</h1>
+    {% if perms.ratings.add_review %}
+      <a href="{% url 'ratings:create' %}" class="btn btn-primary">Добавить отзыв</a>
+    {% endif %}
+  </div>
 
   <form method="get" class="card card-body search-form mb-4">
-    <div class="row g-3 align-items-end">
-      <div class="col-md-4">
-        <label for="q" class="form-label">Поиск</label>
-        <input
-          type="text"
-          id="q"
-          name="q"
-          value="{{ query }}"
-          class="form-control"
-          placeholder="игра, автор или текст отзыва"
-        >
-      </div>
-      <div class="col-md-4">
-        <label for="category" class="form-label">Категория игры</label>
-        <select id="category" name="category" class="form-select">
-          <option value="">Все категории</option>
-          {% for category in categories %}
-            <option
-              value="{{ category.pk }}"
-              {% if selected_category == category.pk|stringformat:"s" %}selected{% endif %}
-            >{{ category.name }}</option>
-          {% endfor %}
-        </select>
-      </div>
-      <div class="col-md-4">
-        <label for="user" class="form-label">Пользователь</label>
-        <select id="user" name="user" class="form-select">
-          <option value="">Все пользователи</option>
-          {% for user in users %}
-            <option
-              value="{{ user.pk }}"
-              {% if selected_user == user.pk|stringformat:"s" %}selected{% endif %}
-            >{{ user.name }}</option>
-          {% endfor %}
-        </select>
-      </div>
-      <div class="col-md-3">
-        <label for="min_score" class="form-label">Оценка от</label>
-        <select id="min_score" name="min_score" class="form-select">
-          <option value="">Любая</option>
-          {% for value in score_choices %}
-            <option
-              value="{{ value }}"
-              {% if min_score == value|stringformat:"s" %}selected{% endif %}
-            >{{ value }}</option>
-          {% endfor %}
-        </select>
-      </div>
-      <div class="col-md-3">
-        <label for="sort" class="form-label">Сортировать по</label>
-        <select id="sort" name="sort" class="form-select">
-          {% for value, label in sort_labels.items %}
-            <option value="{{ value }}" {% if value == sort %}selected{% endif %}>
-              {{ label }}
-            </option>
-          {% endfor %}
-        </select>
-      </div>
-      <div class="col-md-3">
-        <div class="form-check mb-2">
-          <input
-            type="checkbox"
-            id="with_comment"
-            name="with_comment"
-            value="1"
-            class="form-check-input"
-            {% if with_comment %}checked{% endif %}
-          >
-          <label for="with_comment" class="form-check-label">Только с комментарием</label>
+    <div class="row g-3 align-items-start">
+      <div class="col-md-4">{% include "includes/form_field.html" with field=form.q %}</div>
+      <div class="col-md-4">{% include "includes/form_field.html" with field=form.category %}</div>
+      <div class="col-md-4">{% include "includes/form_field.html" with field=form.user %}</div>
+      <div class="col-md-3">{% include "includes/form_field.html" with field=form.min_score %}</div>
+      <div class="col-md-4">{% include "includes/form_field.html" with field=form.sort %}</div>
+      <div class="col-md-5 align-self-md-end">
+        <div class="form-check">
+          {{ form.with_comment }}
+          <label for="{{ form.with_comment.id_for_label }}" class="form-check-label">
+            {{ form.with_comment.label }}
+          </label>
         </div>
       </div>
-      <div class="col-md-3">
+      <div class="col-12">
         <button type="submit" class="btn btn-primary">Найти</button>
         <a href="{% url 'ratings:list' %}" class="btn btn-outline-secondary">Сбросить</a>
       </div>
     </div>
   </form>
-
-  {% if error %}
-    <p class="text-danger">{{ error }}</p>
-  {% endif %}
 
   <p class="text-muted">Всего отзывов: {{ page_obj.paginator.count }}</p>
 

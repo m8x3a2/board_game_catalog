@@ -1,9 +1,10 @@
 """Тесты модели отзыва и страниц раздела отзывов и статистики."""
 
 from django.contrib.auth.models import User as AuthUser
+from django.contrib.auth.models import Permission
 from django.db import IntegrityError
 from django.db.models import ProtectedError
-from django.test import TestCase
+from django.test import Client, TestCase
 from django.urls import reverse
 
 from catalog.models import Game
@@ -242,6 +243,98 @@ class RatingsTests(TestCase):
         self.assertEqual(len(response.context["popular_games"]), 3)
         self.assertEqual(len(response.context["category_stats"]), 5)
         self.assertEqual(len(response.context["top_games"]), 3)
+
+
+class ReviewFormTests(TestCase):
+    """Проверка фильтра, валидации и изменения отзывов через сайт."""
+
+    fixtures = ["board_games"]
+
+    @classmethod
+    def setUpTestData(cls):
+        """Создать модератора с правами на отзывы."""
+        cls.moderator = AuthUser.objects.create_user("form-moderator", is_staff=True)
+        cls.moderator.user_permissions.add(*Permission.objects.filter(
+            content_type__app_label="ratings",
+            codename__in=["add_review", "change_review"],
+        ))
+        cls.review = Review.objects.get(pk=1)
+
+    def setUp(self):
+        """Войти под модератором и подготовить данные формы."""
+        self.client.force_login(self.moderator)
+        self.create_url = reverse("ratings:create")
+        self.edit_url = reverse("ratings:edit", args=[self.review.pk])
+        self.hide_url = reverse("ratings:hide", args=[self.review.pk])
+        self.data = {
+            "game": self.review.game_id, "user": self.review.user_id,
+            "score": 0, "comment": "Новый комментарий.",
+        }
+
+    def test_edit_updates_original_without_self_conflict(self):
+        """Изменить существующий отзыв, сохранив его идентификатор."""
+        form = self.client.get(self.edit_url).context["form"]
+        self.assertEqual(form.initial["score"], self.review.score)
+        self.assertRedirects(
+            self.client.post(self.edit_url, self.data),
+            reverse("ratings:detail", args=[self.review.pk]),
+        )
+        self.review.refresh_from_db()
+        self.assertEqual(self.review.score, 0)
+        self.assertEqual(self.review.comment, self.data["comment"])
+        self.assertEqual(Review.objects.count(), 12)
+
+    def test_invalid_field_values_are_preserved_without_saving(self):
+        """Оставить введённый комментарий в форме при ошибке оценки."""
+        response = self.client.post(self.edit_url, {**self.data, "score": 11})
+        form = response.context["form"]
+        self.assertIn("score", form.errors)
+        self.assertEqual(form["comment"].value(), self.data["comment"])
+        self.assertEqual(Review.objects.get(pk=self.review.pk).score, self.review.score)
+
+    def test_conflict_with_other_published_review_blocks_edit(self):
+        """Отклонить перенос отзыва на уже занятую пару игры и автора."""
+        other = Review.objects.published().exclude(pk=self.review.pk).first()
+        response = self.client.post(
+            self.edit_url, {**self.data, "game": other.game_id, "user": other.user_id},
+        )
+        self.assertTrue(response.context["form"].non_field_errors())
+        self.review.refresh_from_db()
+        self.assertNotEqual((self.review.game_id, self.review.user_id), (
+            other.game_id, other.user_id,
+        ))
+
+    def test_hide_allows_replacement_and_keeps_original_record(self):
+        """Скрыть отзыв через POST и разрешить публикацию нового."""
+        response = self.client.post(self.create_url, self.data)
+        self.assertTrue(response.context["form"].non_field_errors())
+        self.assertEqual(self.client.get(self.hide_url).status_code, 405)
+        self.assertRedirects(self.client.post(self.hide_url), reverse("ratings:list"))
+        self.review.refresh_from_db()
+        self.assertEqual(self.review.status, Review.Status.HIDDEN)
+        self.assertEqual(self.client.get(self.edit_url).status_code, 404)
+        response = self.client.post(self.create_url, {**self.data, "status": "hidden"})
+        replacement = Review.objects.published().get(
+            game=self.review.game, user=self.review.user,
+        )
+        self.assertRedirects(response, reverse("ratings:detail", args=[replacement.pk]))
+
+    def test_permissions_and_csrf_protect_writes(self):
+        """Запретить изменение без права или CSRF-токена."""
+        self.assertEqual(Client().get(self.create_url).status_code, 302)
+        restricted = AuthUser.objects.create_user("no-change", is_staff=True)
+        self.client.force_login(restricted)
+        self.assertEqual(self.client.post(self.hide_url).status_code, 403)
+        csrf_client = Client(enforce_csrf_checks=True)
+        csrf_client.force_login(self.moderator)
+        self.assertEqual(csrf_client.post(self.hide_url).status_code, 403)
+        self.assertTrue(Review.objects.published().filter(pk=self.review.pk).exists())
+
+    def test_unknown_filter_shows_bound_form_error(self):
+        """Показать ошибку выбора категории при некорректном GET-параметре."""
+        response = self.client.get(reverse("ratings:list"), {"category": "²"})
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("category", response.context["form"].errors)
 
 
 class EmptyRatingsTests(TestCase):

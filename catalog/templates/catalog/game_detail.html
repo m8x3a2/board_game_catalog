@@ -6,6 +6,11 @@
   <div class="card game-card mb-4">
     <div class="card-body">
       <h1 class="h3 card-title">{{ game.title }}</h1>
+      {% if game.image %}
+        <img src="{{ game.image.url }}" alt="{{ game.title }}" class="game-image img-fluid mb-3">
+      {% else %}
+        <p class="text-muted">Изображение не загружено.</p>
+      {% endif %}
       <p class="card-text"><strong>ID:</strong> {{ game.id }}</p>
       <p class="card-text">
         <strong>Год выпуска:</strong> {{ game.release_year }}

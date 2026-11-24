@@ -1,10 +1,15 @@
 """Тесты моделей и страниц раздела игр."""
 
+from io import BytesIO
+from tempfile import TemporaryDirectory
+
 from django.contrib.auth.models import Group, Permission
 from django.contrib.auth.models import User as AuthUser
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db.models import ProtectedError
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.urls import reverse
+from PIL import Image
 
 from members.models import User
 from ratings.models import Review
@@ -254,6 +259,48 @@ class CatalogTests(TestCase):
         )
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Найдено игр: 0")
+
+
+class GameFormTests(TestCase):
+    """Проверка формы игры и сохранения загруженного изображения."""
+
+    fixtures = ["board_games"]
+
+    def setUp(self):
+        """Войти под редактором с правом добавления игр."""
+        editor = AuthUser.objects.create_user("game-editor", is_staff=True)
+        editor.user_permissions.add(Permission.objects.get(codename="add_game"))
+        self.client.force_login(editor)
+        self.url = reverse("catalog:create")
+        self.data = {"title": "Новая игра", "category": 1, "release_year": 2024}
+
+    def test_upload_and_render_image(self):
+        """Проверить файл в хранилище и ссылку на него в карточке."""
+        image = BytesIO()
+        Image.new("RGB", (10, 10), "orange").save(image, "PNG")
+        upload = SimpleUploadedFile(
+            "cover.png", image.getvalue(), content_type="image/png",
+        )
+        with TemporaryDirectory() as media, override_settings(MEDIA_ROOT=media):
+            response = self.client.post(self.url, {**self.data, "image": upload})
+            game = Game.objects.get(title=self.data["title"])
+            self.assertRedirects(response, game.get_absolute_url())
+            self.assertEqual(game.image.name, "games/cover.png")
+            self.assertTrue(game.image.storage.exists(game.image.name))
+            detail = self.client.get(game.get_absolute_url())
+            self.assertContains(detail, game.image.url)
+
+    def test_invalid_image_and_future_year_do_not_create_game(self):
+        """Отклонить повреждённое изображение и будущий год выпуска."""
+        upload = SimpleUploadedFile(
+            "broken.png", b"not an image", content_type="image/png",
+        )
+        response = self.client.post(
+            self.url, {**self.data, "image": upload, "release_year": 3000},
+        )
+        self.assertIn("image", response.context["form"].errors)
+        self.assertIn("release_year", response.context["form"].errors)
+        self.assertFalse(Game.objects.filter(title=self.data["title"]).exists())
 
 
 class EmptyCatalogTests(TestCase):

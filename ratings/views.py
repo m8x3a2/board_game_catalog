@@ -4,82 +4,41 @@
 SQL-запросы ПР7 (sql/queries.sql) представления больше не используют.
 """
 
+from django.contrib import messages
+from django.contrib.auth.decorators import login_required, permission_required
 from django.core.paginator import Paginator
+from django.db import transaction
 from django.db.models import Avg, Count, F, Max, Min, Q, Value
 from django.db.models.functions import Coalesce, Lower, Round
-from django.shortcuts import get_object_or_404, render
+from django.shortcuts import get_object_or_404, redirect, render
+from django.views.decorators.http import require_http_methods, require_POST
 
 from catalog.models import Category, Game
 from members.models import User
 
-from .models import MAX_SCORE, MIN_SCORE, Review
+from .forms import DEFAULT_REVIEW_SORT, REVIEW_SORT_FIELDS, ReviewFilterForm, ReviewForm
+from .models import Review
 
 REVIEWS_PER_PAGE = 5
-
-# Разрешённые значения параметра sort и соответствующие поля order_by().
-REVIEW_SORT_FIELDS = {
-    "id": ("id",),
-    "score": ("-score", "id"),
-    "game": ("game__title", "id"),
-    "user": ("user__name", "id"),
-}
-REVIEW_SORT_LABELS = {
-    "id": "порядку добавления",
-    "score": "оценке (сначала высокие)",
-    "game": "игре",
-    "user": "пользователю",
-}
-DEFAULT_REVIEW_SORT = "id"
 
 POPULAR_MIN_REVIEWS = 2
 POPULAR_MIN_RATING = 8
 TOP_GAMES_LIMIT = 3
 
 
-def _id_param(value):
-    """Вернуть идентификатор из GET-параметра или None, если он некорректен."""
-    return int(value) if value.isdigit() else None
-
-
-def reviews(request):
-    """Страница /reviews/: отзывы с фильтрами, поиском, сортировкой и страницами."""
-    query = request.GET.get("q", "").strip()
-    category = request.GET.get("category", "").strip()
-    user = request.GET.get("user", "").strip()
-    min_score = request.GET.get("min_score", "").strip()
-    with_comment = request.GET.get("with_comment") == "1"
-    sort = request.GET.get("sort", DEFAULT_REVIEW_SORT)
-    if sort not in REVIEW_SORT_FIELDS:
-        sort = DEFAULT_REVIEW_SORT
-    error = None
-
-    # На сайте показываются только опубликованные отзывы (метод менеджера).
+def _filter_reviews(filters):
     reviews_data = Review.objects.published()
-
-    # Фильтр по полю связанной модели: категория игры отзыва.
-    category_id = _id_param(category)
-    if category_id:
-        reviews_data = reviews_data.filter(game__category_id=category_id)
-
-    # Фильтр по внешнему ключу: автор отзыва.
-    user_id = _id_param(user)
-    if user_id:
-        reviews_data = reviews_data.filter(user_id=user_id)
-
-    if min_score:
-        score = _id_param(min_score)
-        if score is None or not MIN_SCORE <= score <= MAX_SCORE:
-            error = f"Оценка должна быть числом от {MIN_SCORE} до {MAX_SCORE}."
-        else:
-            reviews_data = reviews_data.filter(score__gte=score)
-
-    if with_comment:
-        # Исключаем отзывы без текста комментария.
+    if filters.get("category"):
+        reviews_data = reviews_data.filter(game__category=filters["category"])
+    if filters.get("user"):
+        reviews_data = reviews_data.filter(user=filters["user"])
+    if filters.get("min_score") is not None:
+        reviews_data = reviews_data.filter(score__gte=filters["min_score"])
+    if filters.get("with_comment"):
         reviews_data = reviews_data.exclude(comment="")
-
-    if query:
+    if filters.get("q"):
         # Поиск по нескольким полям: комментарий, название игры, имя автора.
-        text = query.lower()
+        text = filters["q"].lower()
         reviews_data = reviews_data.annotate(
             comment_lower=Lower("comment"),
             game_lower=Lower("game__title"),
@@ -90,33 +49,75 @@ def reviews(request):
             | Q(user_lower__contains=text),
         )
 
-    # Только нужные шаблону поля; названия берутся из связанных моделей.
-    reviews_data = (
+    sort = filters.get("sort") or DEFAULT_REVIEW_SORT
+    return (
         reviews_data.with_names()
         .order_by(*REVIEW_SORT_FIELDS[sort])
         .values("id", "score", "comment", "game_title", "user_name")
     )
 
-    # Пагинация применяется после фильтрации и сортировки.
+
+def reviews(request):
+    """Страница /reviews/: отзывы с фильтрами, поиском, сортировкой и страницами."""
+    form = ReviewFilterForm(request.GET or None)
+    reviews_data = _filter_reviews(form.cleaned_data if form.is_valid() else {})
     paginator = Paginator(reviews_data, REVIEWS_PER_PAGE)
     page_obj = paginator.get_page(request.GET.get("page"))
 
     context = {
         "reviews": page_obj,
         "page_obj": page_obj,
-        "query": query,
-        "selected_category": category,
-        "selected_user": user,
-        "min_score": min_score,
-        "with_comment": with_comment,
-        "sort": sort,
-        "sort_labels": REVIEW_SORT_LABELS,
-        "categories": Category.objects.order_by("name"),
-        "users": User.objects.order_by("name"),
-        "score_choices": range(MIN_SCORE, MAX_SCORE + 1),
-        "error": error,
+        "form": form,
     }
     return render(request, "ratings/review_list.html", context)
+
+
+def _review_form(request, review_id=None):
+    review = None
+    if review_id is not None:
+        review = get_object_or_404(Review.objects.published(), pk=review_id)
+    data = request.POST if request.method == "POST" else None
+    form = ReviewForm(data, instance=review)
+    if form.is_valid():
+        saved = form.save()
+        text = "Отзыв обновлён." if review else "Отзыв опубликован."
+        messages.success(request, text)
+        return redirect("ratings:detail", review_id=saved.pk)
+    context = {"form": form, "editing": review is not None}
+    return render(request, "ratings/review_form.html", context)
+
+
+@login_required(login_url="admin:login")
+@permission_required("ratings.add_review", raise_exception=True)
+@require_http_methods(["GET", "POST"])
+def review_create(request):
+    """Показать форму нового отзыва или опубликовать проверенную запись."""
+    if request.method == "POST":
+        with transaction.atomic():
+            return _review_form(request)
+    return _review_form(request)
+
+
+@login_required(login_url="admin:login")
+@permission_required("ratings.change_review", raise_exception=True)
+@require_http_methods(["GET", "POST"])
+def review_edit(request, review_id):
+    """Показать форму существующего отзыва или применить изменения."""
+    if request.method == "POST":
+        with transaction.atomic():
+            return _review_form(request, review_id)
+    return _review_form(request, review_id)
+
+
+@require_POST
+@login_required(login_url="admin:login")
+@permission_required("ratings.change_review", raise_exception=True)
+def review_hide(request, review_id):
+    """Скрыть отзыв и перенаправить пользователя к списку."""
+    review = get_object_or_404(Review, pk=review_id)
+    review.hide()
+    messages.success(request, f"Отзыв №{review_id} скрыт.")
+    return redirect("ratings:list")
 
 
 def review_detail(request, review_id):

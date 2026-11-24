@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+
+{% block title %}{% if editing %}Редактирование отзыва{% else %}Новый отзыв{% endif %} – {{ site_name }}{% endblock %}
+
+{% block content %}
+  {% if editing %}
+    <h1>Редактирование отзыва №{{ form.instance.pk }}</h1>
+    {% url 'ratings:detail' form.instance.pk as cancel_url %}
+    {% include "includes/model_form.html" with submit_label="Сохранить изменения" %}
+  {% else %}
+    <h1>Новый отзыв</h1>
+    {% url 'ratings:list' as cancel_url %}
+    {% include "includes/model_form.html" with submit_label="Опубликовать отзыв" %}
+  {% endif %}
+{% endblock %}

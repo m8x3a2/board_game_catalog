@@ -4,10 +4,15 @@
 SQL-запросы ПР7 (sql/queries.sql) представления больше не используют.
 """
 
+from django.contrib import messages
+from django.contrib.auth.decorators import login_required, permission_required
+from django.db import transaction
 from django.db.models import Avg, Q
 from django.db.models.functions import Lower, Round
 from django.shortcuts import get_object_or_404, redirect, render
+from django.views.decorators.http import require_http_methods
 
+from .forms import GameForm
 from .models import Category, Game
 
 # Разрешённые значения параметра sort и соответствующие поля order_by().
@@ -51,6 +56,22 @@ def games(request):
         "sort_labels": GAME_SORT_LABELS,
     }
     return render(request, "catalog/game_list.html", context)
+
+
+@login_required(login_url="admin:login")
+@permission_required("catalog.add_game", raise_exception=True)
+@require_http_methods(["GET", "POST"])
+def game_create(request):
+    """Показать форму добавления игры и сохранить её после проверки."""
+    form = GameForm()
+    if request.method == "POST":
+        form = GameForm(request.POST, request.FILES)
+        if form.is_valid():
+            with transaction.atomic():
+                game = form.save()
+            messages.success(request, "Игра добавлена.")
+            return redirect(game)
+    return render(request, "catalog/game_form.html", {"form": form})
 
 
 def game_detail(request, slug):
