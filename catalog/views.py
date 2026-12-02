@@ -1,4 +1,4 @@
-"""View-функции раздела игр: список, карточка игры и подбор игр.
+"""Представления раздела игр: список, карточка игры и подбор игр.
 
 Данные читаются из базы Django (db.sqlite3) через модели ORM; прямые
 SQL-запросы ПР7 (sql/queries.sql) представления больше не используют.
@@ -11,6 +11,9 @@ from django.db.models import Avg, Q
 from django.db.models.functions import Lower, Round
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_http_methods
+from django.views.generic import DetailView
+
+from boardgames.utils import DataMixin
 
 from .forms import GameForm
 from .models import Category, Game
@@ -74,23 +77,27 @@ def game_create(request):
     return render(request, "catalog/game_form.html", {"form": form})
 
 
-def game_detail(request, slug):
+class GameDetailView(DataMixin, DetailView):
     """Страница /games/<slug>/: карточка игры с отзывами или код 404."""
-    game = get_object_or_404(
-        Game.objects.select_related("category"),
-        slug=slug,
-    )
-    # Обратная связь related_name="reviews": опубликованные отзывы игры.
-    game_reviews = game.reviews.published().with_names().order_by("id")
-    rating = game_reviews.aggregate(average=Round(Avg("score"), 1))
-    average = rating["average"] or 0
-    context = {
-        "game": game,
-        "average": average,
-        "rating_label": game.rating_label(average),
-        "game_reviews": game_reviews,
-    }
-    return render(request, "catalog/game_detail.html", context)
+
+    model = Game
+    queryset = Game.objects.select_related("category")
+    template_name = "catalog/game_detail.html"
+    context_object_name = "game"
+
+    def get_context_data(self, **kwargs):
+        """Передать опубликованные отзывы игры и рассчитанную оценку."""
+        game = self.object
+        context = super().get_context_data(title=game.title, **kwargs)
+        game_reviews = game.reviews.published().with_names().order_by("id")
+        rating = game_reviews.aggregate(average=Round(Avg("score"), 1))
+        average = rating["average"] or 0
+        context.update(
+            average=average,
+            rating_label=game.rating_label(average),
+            game_reviews=game_reviews,
+        )
+        return context
 
 
 def game_redirect(request, game_id):

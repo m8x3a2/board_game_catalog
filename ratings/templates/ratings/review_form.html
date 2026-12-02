@@ -1,14 +1,18 @@
 {% extends "base.html" %}
 
-{% block title %}{% if editing %}Редактирование отзыва{% else %}Новый отзыв{% endif %} – {{ site_name }}{% endblock %}
-
 {% block content %}
-  {% if editing %}
-    <h1>Редактирование отзыва №{{ form.instance.pk }}</h1>
-    {% url 'ratings:detail' form.instance.pk as cancel_url %}
+  {% if review %}
+    <h1>{{ title }} №{{ review.pk }}</h1>
+    <p>Автор: {{ review.user }}</p>
+    {% url 'ratings:detail' review.pk as cancel_url %}
     {% include "includes/model_form.html" with submit_label="Сохранить изменения" %}
   {% else %}
-    <h1>Новый отзыв</h1>
+    <h1>{{ title }}</h1>
+    {% if form.author %}
+      <p>Автор: {{ form.author }}</p>
+    {% else %}
+      <p>Для публикации попросите администратора связать вашу учётную запись с пользователем каталога.</p>
+    {% endif %}
     {% url 'ratings:list' as cancel_url %}
     {% include "includes/model_form.html" with submit_label="Опубликовать отзыв" %}
   {% endif %}

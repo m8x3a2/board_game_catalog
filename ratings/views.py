@@ -1,4 +1,4 @@
-"""View-функции раздела отзывов: список, отдельный отзыв и статистика.
+"""Представления раздела отзывов и статистики.
 
 Данные читаются из базы Django (db.sqlite3) через модели ORM; прямые
 SQL-запросы ПР7 (sql/queries.sql) представления больше не используют.
@@ -6,20 +6,22 @@ SQL-запросы ПР7 (sql/queries.sql) представления больш
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required, permission_required
-from django.core.paginator import Paginator
+from django.contrib.auth.mixins import LoginRequiredMixin, PermissionRequiredMixin
+from django.contrib.messages.views import SuccessMessageMixin
 from django.db import transaction
 from django.db.models import Avg, Count, F, Max, Min, Q, Value
 from django.db.models.functions import Coalesce, Lower, Round
 from django.shortcuts import get_object_or_404, redirect, render
-from django.views.decorators.http import require_http_methods, require_POST
+from django.urls import reverse
+from django.views.decorators.http import require_POST
+from django.views.generic import CreateView, DetailView, ListView, UpdateView
 
+from boardgames.utils import DataMixin
 from catalog.models import Category, Game
 from members.models import User
 
 from .forms import DEFAULT_REVIEW_SORT, REVIEW_SORT_FIELDS, ReviewFilterForm, ReviewForm
 from .models import Review
-
-REVIEWS_PER_PAGE = 5
 
 POPULAR_MIN_REVIEWS = 2
 POPULAR_MIN_RATING = 8
@@ -49,64 +51,109 @@ def _filter_reviews(filters):
             | Q(user_lower__contains=text),
         )
 
-    sort = filters.get("sort") or DEFAULT_REVIEW_SORT
-    return (
-        reviews_data.with_names()
-        .order_by(*REVIEW_SORT_FIELDS[sort])
-        .values("id", "score", "comment", "game_title", "user_name")
+    return reviews_data.with_names().values(
+        "id", "score", "comment", "game_title", "user_name",
     )
 
 
-def reviews(request):
+class ReviewListView(DataMixin, ListView):
     """Страница /reviews/: отзывы с фильтрами, поиском, сортировкой и страницами."""
-    form = ReviewFilterForm(request.GET or None)
-    reviews_data = _filter_reviews(form.cleaned_data if form.is_valid() else {})
-    paginator = Paginator(reviews_data, REVIEWS_PER_PAGE)
-    page_obj = paginator.get_page(request.GET.get("page"))
 
-    context = {
-        "reviews": page_obj,
-        "page_obj": page_obj,
-        "form": form,
-    }
-    return render(request, "ratings/review_list.html", context)
+    model = Review
+    template_name = "ratings/review_list.html"
+    context_object_name = "reviews"
+    title_page = "Отзывы"
+    ordering = REVIEW_SORT_FIELDS[DEFAULT_REVIEW_SORT]
+    allow_empty = True
+    extra_context = {"empty_message": "Отзывов пока нет."}
 
+    def get_queryset(self):
+        """Применить проверенные фильтры и порядок вывода отзывов."""
+        self.filter_form = ReviewFilterForm(self.request.GET or None)
+        filters = self.filter_form.cleaned_data if self.filter_form.is_valid() else {}
+        ordering = REVIEW_SORT_FIELDS.get(filters.get("sort"), self.ordering)
+        return _filter_reviews(filters).order_by(*ordering)
 
-def _review_form(request, review_id=None):
-    review = None
-    if review_id is not None:
-        review = get_object_or_404(Review.objects.published(), pk=review_id)
-    data = request.POST if request.method == "POST" else None
-    form = ReviewForm(data, instance=review)
-    if form.is_valid():
-        saved = form.save()
-        text = "Отзыв обновлён." if review else "Отзыв опубликован."
-        messages.success(request, text)
-        return redirect("ratings:detail", review_id=saved.pk)
-    context = {"form": form, "editing": review is not None}
-    return render(request, "ratings/review_form.html", context)
+    def paginate_queryset(self, queryset, page_size):
+        """Сохранить прежнюю обработку ошибочного номера страницы."""
+        paginator = self.get_paginator(
+            queryset, page_size, orphans=self.get_paginate_orphans(),
+            allow_empty_first_page=self.get_allow_empty(),
+        )
+        page = paginator.get_page(self.request.GET.get(self.page_kwarg))
+        return paginator, page, page.object_list, page.has_other_pages()
 
-
-@login_required(login_url="admin:login")
-@permission_required("ratings.add_review", raise_exception=True)
-@require_http_methods(["GET", "POST"])
-def review_create(request):
-    """Показать форму нового отзыва или опубликовать проверенную запись."""
-    if request.method == "POST":
-        with transaction.atomic():
-            return _review_form(request)
-    return _review_form(request)
+    def get_context_data(self, **kwargs):
+        """Передать форму и число найденных отзывов до разбивки на страницы."""
+        context = super().get_context_data(**kwargs)
+        context["form"] = self.filter_form
+        context["review_count"] = context["paginator"].count
+        return context
 
 
-@login_required(login_url="admin:login")
-@permission_required("ratings.change_review", raise_exception=True)
-@require_http_methods(["GET", "POST"])
-def review_edit(request, review_id):
-    """Показать форму существующего отзыва или применить изменения."""
-    if request.method == "POST":
-        with transaction.atomic():
-            return _review_form(request, review_id)
-    return _review_form(request, review_id)
+class ReviewDetailView(DataMixin, DetailView):
+    """Показать опубликованный отзыв и связанные игру, категорию и автора."""
+
+    model = Review
+    queryset = Review.objects.published().select_related("game__category", "user")
+    template_name = "ratings/review_detail.html"
+    context_object_name = "review"
+    pk_url_kwarg = "review_id"
+
+    def get_context_data(self, **kwargs):
+        """Включить идентификатор отзыва в заголовок страницы."""
+        return super().get_context_data(title=f"Отзыв №{self.object.pk}", **kwargs)
+
+
+class ReviewWriteMixin(
+    DataMixin, LoginRequiredMixin, PermissionRequiredMixin, SuccessMessageMixin,
+):
+    """Общая форма, транзакция записи и переход к сохранённому отзыву."""
+
+    model = Review
+    form_class = ReviewForm
+    template_name = "ratings/review_form.html"
+    context_object_name = "review"
+    login_url = "admin:login"
+    http_method_names = ["get", "post"]
+
+    @transaction.atomic
+    def post(self, request, *args, **kwargs):
+        """Выполнить проверку дубликата и запись в одной транзакции."""
+        return super().post(request, *args, **kwargs)
+
+    def get_success_url(self):
+        """Вернуть адрес карточки после создания или редактирования."""
+        return reverse("ratings:detail", kwargs={"review_id": self.object.pk})
+
+
+class ReviewCreateView(ReviewWriteMixin, CreateView):
+    """Опубликовать отзыв от имени автора, связанного с учётной записью."""
+
+    title_page = "Новый отзыв"
+    permission_required = "ratings.add_review"
+    success_message = "Отзыв опубликован."
+
+    def get_form_kwargs(self):
+        """Передать в форму профиль текущей учётной записи."""
+        kwargs = super().get_form_kwargs()
+        kwargs["author"] = getattr(self.request.user, "catalog_profile", None)
+        return kwargs
+
+    def form_valid(self, form):
+        """Назначить автора на сервере и сохранить отзыв."""
+        form.instance.user = form.author
+        return super().form_valid(form)
+
+
+class ReviewUpdateView(ReviewWriteMixin, UpdateView):
+    """Изменить опубликованный отзыв, сохранив автора и идентификатор."""
+
+    queryset = Review.objects.published().select_related("user")
+    pk_url_kwarg = "review_id"
+    title_page = "Редактирование отзыва"
+    permission_required = "ratings.change_review"
+    success_message = "Отзыв обновлён."
 
 
 @require_POST
@@ -118,17 +165,6 @@ def review_hide(request, review_id):
     review.hide()
     messages.success(request, f"Отзыв №{review_id} скрыт.")
     return redirect("ratings:list")
-
-
-def review_detail(request, review_id):
-    """Страница /reviews/<id>/: отзыв со связанными игрой и пользователем."""
-    # Игра, её категория и автор загружаются одним запросом с JOIN.
-    # Скрытый или непроверенный отзыв на сайте недоступен (код 404).
-    review = get_object_or_404(
-        Review.objects.published().select_related("game__category", "user"),
-        pk=review_id,
-    )
-    return render(request, "ratings/review_detail.html", {"review": review})
 
 
 def statistics(request):

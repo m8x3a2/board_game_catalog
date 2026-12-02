@@ -67,14 +67,18 @@ class ReviewFilterForm(forms.Form):
 class ReviewForm(forms.ModelForm):
     """Проверить и сохранить данные нового или редактируемого отзыва."""
 
+    def __init__(self, *args, author=None, **kwargs):
+        """Принять автора нового отзыва из представления."""
+        super().__init__(*args, **kwargs)
+        self.author = author
+
     class Meta:
         """Поля отзыва, которыми управляет пользователь формы."""
 
         model = Review
-        fields = ("game", "user", "score", "comment")
+        fields = ("game", "score", "comment")
         widgets = {
             "game": forms.Select(attrs={"class": "form-select"}),
-            "user": forms.Select(attrs={"class": "form-select"}),
             "score": forms.NumberInput(attrs={"class": "form-control"}),
             "comment": forms.Textarea(attrs={
                 "class": "form-control", "rows": 4, "maxlength": MAX_COMMENT_LENGTH,
@@ -97,9 +101,18 @@ class ReviewForm(forms.ModelForm):
     def clean(self):
         """Исключить второй опубликованный отзыв той же пары игры и автора."""
         data = super().clean()
-        game, user = data.get("game"), data.get("user")
-        if game and user:
-            published = Review.objects.published().for_game(game).filter(user=user)
+        author_id = self.instance.user_id if self.instance.pk else getattr(
+            self.author, "pk", None,
+        )
+        if author_id is None:
+            raise ValidationError(
+                "Свяжите учётную запись с пользователем каталога через администратора.",
+            )
+        game = data.get("game")
+        if game:
+            published = Review.objects.published().for_game(game).filter(
+                user_id=author_id,
+            )
             if published.exclude(pk=self.instance.pk).exists():
                 raise ValidationError(
                     "У этого пользователя уже есть опубликованный отзыв на эту игру.",

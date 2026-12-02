@@ -12,5 +12,5 @@ urlpatterns = [
     path("search/", views.game_search, name="search"),
     # Старые адреса /games/<id>/ из ПР5–ПР9 перенаправляются на адрес со slug.
     path("<int:game_id>/", views.game_redirect, name="detail_by_id"),
-    path("<slug:slug>/", views.game_detail, name="detail"),
+    path("<slug:slug>/", views.GameDetailView.as_view(), name="detail"),
 ]

@@ -31,6 +31,7 @@ class UserAdmin(admin.ModelAdmin):
     ordering = ("name",)
     list_per_page = 20
     readonly_fields = ("id",)
+    autocomplete_fields = ("account",)
     inlines = (UserReviewInline,)
 
     def get_queryset(self, request):

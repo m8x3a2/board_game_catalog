@@ -1,11 +1,9 @@
 {% extends "base.html" %}
 
-{% block title %}Отзыв №{{ review.id }} – {{ site_name }}{% endblock %}
-
 {% block content %}
   <div class="card review-card">
     <div class="card-body">
-      <h1 class="h3 card-title">Отзыв №{{ review.id }}</h1>
+      <h1 class="h3 card-title">{{ title }}</h1>
       <p class="card-text">
         <strong>Игра:</strong>
         <a href="{{ review.game.get_absolute_url }}">

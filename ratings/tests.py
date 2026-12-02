@@ -259,6 +259,7 @@ class ReviewFormTests(TestCase):
             codename__in=["add_review", "change_review"],
         ))
         cls.review = Review.objects.get(pk=1)
+        User.objects.filter(pk=cls.review.user_id).update(account=cls.moderator)
 
     def setUp(self):
         """Войти под модератором и подготовить данные формы."""
@@ -267,7 +268,7 @@ class ReviewFormTests(TestCase):
         self.edit_url = reverse("ratings:edit", args=[self.review.pk])
         self.hide_url = reverse("ratings:hide", args=[self.review.pk])
         self.data = {
-            "game": self.review.game_id, "user": self.review.user_id,
+            "game": self.review.game_id,
             "score": 0, "comment": "Новый комментарий.",
         }
 
@@ -294,15 +295,37 @@ class ReviewFormTests(TestCase):
 
     def test_conflict_with_other_published_review_blocks_edit(self):
         """Отклонить перенос отзыва на уже занятую пару игры и автора."""
-        other = Review.objects.published().exclude(pk=self.review.pk).first()
+        other = Review.objects.published().filter(user=self.review.user).exclude(
+            game=self.review.game,
+        ).first()
         response = self.client.post(
-            self.edit_url, {**self.data, "game": other.game_id, "user": other.user_id},
+            self.edit_url, {**self.data, "game": other.game_id},
         )
         self.assertTrue(response.context["form"].non_field_errors())
         self.review.refresh_from_db()
         self.assertNotEqual((self.review.game_id, self.review.user_id), (
             other.game_id, other.user_id,
         ))
+
+    def test_create_uses_account_profile_and_ignores_submitted_author(self):
+        """Присвоить автора из учётной записи, игнорируя лишнее поле POST."""
+        game = Game.objects.exclude(reviews__user=self.review.user).first()
+        other_user = User.objects.exclude(pk=self.review.user_id).first()
+        form = self.client.get(self.create_url).context["form"]
+        self.assertNotIn("user", form.fields)
+        response = self.client.post(
+            self.create_url, {**self.data, "game": game.pk, "user": other_user.pk},
+        )
+        review = Review.objects.published().get(game=game, user=self.review.user)
+        self.assertRedirects(response, reverse("ratings:detail", args=[review.pk]))
+
+    def test_unlinked_account_cannot_publish(self):
+        """Показать ошибку формы, если учётная запись не связана с автором."""
+        User.objects.filter(pk=self.review.user_id).update(account=None)
+        count = Review.objects.count()
+        response = self.client.post(self.create_url, self.data)
+        self.assertContains(response, "Свяжите учётную запись")
+        self.assertEqual(Review.objects.count(), count)
 
     def test_hide_allows_replacement_and_keeps_original_record(self):
         """Скрыть отзыв через POST и разрешить публикацию нового."""
